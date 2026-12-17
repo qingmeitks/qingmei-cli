@@ -225,9 +225,9 @@ describe('Config Loader & Model Metadata', () => {
   });
 
 
-  it('should have correct default presets for DeepSeek, Gemini, and OpenAI, and empty for others', () => {
+  it('should have correct default presets for all supported providers', () => {
     const deepseekModels = getProviderModels('deepseek', DEFAULT_PRESET_CONFIG);
-    expect(deepseekModels.map((m) => m.id)).toEqual(['deepseek-v4-flash', 'deepseek-v4-pro']);
+    expect(deepseekModels.map((m) => m.id)).toEqual(['deepseek-flash', 'deepseek-v4-pro']);
     expect(deepseekModels[0].contextWindow).toBe(1000000);
     expect(deepseekModels[0].is1MContext).toBe(true);
     expect(deepseekModels[1].contextWindow).toBe(1000000);
@@ -235,58 +235,76 @@ describe('Config Loader & Model Metadata', () => {
 
     const geminiModels = getProviderModels('gemini', DEFAULT_PRESET_CONFIG);
     expect(geminiModels.map((m) => m.id)).toEqual([
-      'gemini-3.8-flash',
-      'gemini-3.7-flash',
-      'gemini-3.6-flash',
-      'gemini-3.1-pro-preview',
+      'gemini-4-neon',
+      'gemini-4-carbon',
+      'gemini-4-hydrogen',
     ]);
-    expect(geminiModels[0].is1MContext).toBe(true);
-    expect(geminiModels[1].is1MContext).toBe(true);
-    expect(geminiModels[2].is1MContext).toBe(true);
-    expect(geminiModels[3].is1MContext).toBe(true);
+    expect(geminiModels.every((m) => m.is1MContext)).toBe(true);
 
     const openaiModels = getProviderModels('openai', DEFAULT_PRESET_CONFIG);
     expect(openaiModels.map((m) => m.id)).toEqual([
-      'gpt-5.6-sol',
-      'gpt-5.6-terra',
-      'gpt-5.6-luna',
-      'gpt-5.5',
-      'gpt-5.4-mini',
+      'gpt-6.3-astra',
+      'gpt-6.2-astra',
+      'gpt-6.2-sol',
     ]);
-    expect(openaiModels[0].is1MContext).toBe(true);
-    expect(openaiModels[1].is1MContext).toBe(true);
-    expect(openaiModels[2].is1MContext).toBe(true);
-    expect(openaiModels[3].is1MContext).toBe(true);
-    expect(openaiModels[4].is1MContext).toBe(true);
+    expect(openaiModels.every((m) => m.is1MContext)).toBe(true);
 
     const anthropicModels = getProviderModels('anthropic', DEFAULT_PRESET_CONFIG);
-    expect(anthropicModels.map((m) => m.id)).toEqual(['claude-sonnet-4-6', 'claude-opus-4-6']);
-    expect(anthropicModels[0].is1MContext).toBe(true);
-    expect(anthropicModels[0].supportsReasoning).toBe(true);
-    expect(anthropicModels[1].is1MContext).toBe(true);
-    expect(anthropicModels[1].supportsReasoning).toBe(true);
+    expect(anthropicModels.map((m) => m.id)).toEqual([
+      'claude-sonnet-5-5',
+      'claude-opus-5-5',
+      'claude-fable-5-2',
+      'claude-haiku-5-5',
+    ]);
+    expect(anthropicModels.every((m) => m.is1MContext)).toBe(true);
+    expect(anthropicModels.every((m) => m.supportsReasoning)).toBe(true);
 
     const grokModels = getProviderModels('grok', DEFAULT_PRESET_CONFIG);
-    expect(grokModels.map((m) => m.id)).toEqual(['grok-4.6', 'grok-4.5', 'grok-4.3']);
-    expect(grokModels[0].is1MContext).toBe(true);
+    expect(grokModels.map((m) => m.id)).toEqual(['grok-4.7', 'grok-4.6', 'grok-4.5', 'grok-4.3']);
+    expect(grokModels[0].contextWindow).toBe(500000);
+    expect(grokModels[3].is1MContext).toBe(true);
 
     const glmModels = getProviderModels('glm', DEFAULT_PRESET_CONFIG);
-    expect(glmModels.map((m) => m.id)).toEqual(['GLM-5.3-Flash', 'GLM-5.3', 'GLM-5.2']);
-    expect(glmModels[0].is1MContext).toBe(true);
+    expect(glmModels.map((m) => m.id)).toEqual([
+      'GLM-5.4',
+      'GLM-5.3-Flash',
+      'GLM-5.3',
+      'GLM-5',
+    ]);
+    expect(glmModels.every((m) => m.is1MContext)).toBe(true);
 
     const qwenModels = getProviderModels('qwen', DEFAULT_PRESET_CONFIG);
     expect(qwenModels.map((m) => m.id)).toEqual([
+      'qwen4-max',
       'qwen3.8-max',
       'qwen3.8-flash',
       'qwen3.7-max',
       'qwen3.7-plus',
       'qwen3.7-flash',
     ]);
-    expect(qwenModels[0].is1MContext).toBe(true);
-    expect(qwenModels[1].is1MContext).toBe(true);
-    expect(qwenModels[2].is1MContext).toBe(true);
-    expect(qwenModels[3].is1MContext).toBe(true);
-    expect(qwenModels[4].is1MContext).toBe(true);
+    expect(qwenModels.every((m) => m.is1MContext)).toBe(true);
+
+    const moonshotModels = getProviderModels('moonshot', DEFAULT_PRESET_CONFIG);
+    expect(moonshotModels.map((m) => m.id)).toEqual([
+      'kimi-k3.1-pro',
+      'kimi-k3.1-pro-highspeed',
+      'kimi-k3',
+    ]);
+    expect(moonshotModels.every((m) => m.is1MContext)).toBe(true);
+    expect(moonshotModels.every((m) => m.supportsReasoning)).toBe(true);
+
+    const minimaxModels = getProviderModels('minimax', DEFAULT_PRESET_CONFIG);
+    expect(minimaxModels.map((m) => m.id)).toEqual([
+      'MiniMax-M4',
+      'MiniMax-M4-Highspeed',
+    ]);
+    expect(minimaxModels.every((m) => m.is1MContext)).toBe(true);
+    expect(minimaxModels.every((m) => m.supportsReasoning)).toBe(true);
+
+    const hunyuanModels = getProviderModels('hunyuan', DEFAULT_PRESET_CONFIG);
+    expect(hunyuanModels.map((m) => m.id)).toEqual(['hy4', 'hy4-flash']);
+    expect(hunyuanModels.every((m) => m.is1MContext)).toBe(true);
+    expect(hunyuanModels.every((m) => m.supportsReasoning)).toBe(true);
   });
 
   it('should export ensureQingmeiEnvironment function', () => {

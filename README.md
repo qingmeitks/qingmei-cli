@@ -34,13 +34,16 @@
 - **1M Context Awareness**:
   - Automatically identifies 1M+ context models (DeepSeek-V4 series, Gemini 3.8 / 3.7 / 3.6 series) and dynamically scales token budgeting and prompt strategies.
 - **Curated Model Presets**:
-  - **DeepSeek**: Pre-configured with `deepseek-v4-flash` (1M context, tools + reasoning) and `deepseek-v4-pro` (1M context, tools).
-  - **Google Gemini**: Pre-configured with `gemini-3.8-flash` (1M context, tools + reasoning), `gemini-3.7-flash` (1M context, tools + reasoning), `gemini-3.6-flash` (1M context, tools), and `gemini-3.1-pro-preview` (1M context).
-  - **Anthropic Claude**: Pre-configured with `claude-sonnet-4-6` (1M context, tools + reasoning) and `claude-opus-4-6` (1M context, tools + reasoning).
-  - **OpenAI**: Pre-configured with `gpt-5.6-sol`, `gpt-5.6-terra`, `gpt-5.6-luna`, `gpt-5.5` (1M context, tools + reasoning), and `gpt-5.4-mini` (1M context, tools).
-  - **GLM / Zhipu AI**: Pre-configured with `GLM-5.3-Flash` (1M context, tools + reasoning), `GLM-5.3`, and `GLM-5.2` (1M context).
-  - **Grok / xAI**: Pre-configured with `grok-4.6` (1M context, tools + reasoning), `grok-4.5` (1M context, tools + reasoning), and `grok-4.3` (1M context).
-  - **Qwen / DashScope**: Pre-configured with `qwen3.8-max` (1M context, tools + reasoning), `qwen3.8-flash` (1M context, tools + reasoning), `qwen3.7-max` (1M context, tools + reasoning), `qwen3.7-plus`, and `qwen3.7-flash` (1M context).
+  - **DeepSeek**: Pre-configured with `deepseek-flash` (default, 1M context, tools + reasoning) and `deepseek-v4-pro` (1M context, tools + reasoning).
+  - **Google Gemini**: Pre-configured with `gemini-4-neon` (default), `gemini-4-carbon`, and `gemini-4-hydrogen` (1M context, tools + reasoning).
+  - **Anthropic Claude**: Pre-configured with `claude-sonnet-5-5` (default), `claude-opus-5-5`, `claude-fable-5-2`, and `claude-haiku-5-5` (1M context, tools + reasoning).
+  - **OpenAI**: Pre-configured with `gpt-6.3-astra` (default), `gpt-6.2-astra`, and `gpt-6.2-sol` (1M context, tools + reasoning).
+  - **GLM / Zhipu AI**: Pre-configured with `GLM-5.4` (default), `GLM-5.3-Flash`, `GLM-5.3`, and `GLM-5` (1M context, tools + reasoning).
+  - **Grok / xAI**: Pre-configured with `grok-4.7` (default), `grok-4.6`, `grok-4.5` (500k context, tools + reasoning), and `grok-4.3` (1M context, tools).
+  - **Qwen / DashScope**: Pre-configured with `qwen4-max` (default), `qwen3.8-max`, `qwen3.8-flash`, `qwen3.7-max` (1M context, tools + reasoning), `qwen3.7-plus`, and `qwen3.7-flash` (1M context, tools).
+  - **Moonshot / Kimi**: Pre-configured with `kimi-k3.1-pro` (default), `kimi-k3.1-pro-highspeed`, and `kimi-k3` (1M context, tools + reasoning).
+  - **MiniMax**: Pre-configured with `MiniMax-M4` (default) and `MiniMax-M4-Highspeed` (1M context, tools + reasoning).
+  - **Hunyuan / Tencent HY**: Pre-configured with `hy4` (default) and `hy4-flash` (1M context, tools + reasoning).
 - **Prompt Cache Hit Rate & Token Usage Tracker**:
   - Automatically captures server-side KV Cache / Prompt Cache metrics per request and outputs low-intrusion stats beneath replies (e.g. `[1.4s | in: 1,200 (cached: 1,000, 83.3%) | out: 300]`).
   - Dedicated `/usage` (token billing and cache savings) and `/stats` (session diagnostics and tool execution matrix) commands.
