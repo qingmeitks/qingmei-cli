@@ -21,7 +21,7 @@
 - **全包围一体式终端界面 (Integrated Boxed TUI)**：
   - 界面全屏铺满终端高与宽，外框外部保留舒适左右 Padding 留白；标题位于顶部，输入舱与状态栏锚定在底部。
   - 状态栏双层自适应架构：
-    - **Line 1 (指标栏)**：实时展示上下文使用量（如 `[1.8k/1M (<0.1%)]`）、运行模式 `[interactive]`、模型 `[gemini-3.7-flash]`、1M 规格 `[1M]`、推理强度 `[high]` 与未信任警告。
+    - **Line 1 (指标栏)**：实时展示上下文使用量（如 `[1.8k/1M (<0.1%)]`）、运行模式 `[interactive]`、模型 `[gemini-4-neon]`、1M 规格 `[1M]`、推理强度 `[high]` 与未信任警告。
     - **Line 2 (自适应会话栏 + 路径)**：智能适配标准模式（`[#1 (running)] [#2]*`）、紧凑模式与超宽折叠聚合模式（`#5* [running] (8 sessions: 2 running, 6 ready) | ~/path`）。
 - **工作区信任与路径沙箱 (Workspace Trust & Path Sandboxing)**：
   - 首次打开未信任工作区时主动阻断并弹出信任确认，未信任模式下自动锁定为受限只读，禁止写文件与执行 Shell。
@@ -32,7 +32,7 @@
   - **`[readonly]`**：严格只读分析模式，物理拦截所有文件修改与 Shell 执行请求。
   - **`[chat]`**：**纯对话模式**，禁用并剔除所有 Tool Schema，零 Token 开销，极速响应，杜绝模型幻觉调用工具。
 - **超大上下文感知 (1M Context Aware)**：
-  - 精准识别 1M+ 超长上下文模型（如 DeepSeek-V4 系列、Gemini 3.8 / 3.7 / 3.6 系列），动态调整 Token 预算分配与长上下文提示。
+  - 精准识别 1M+ 超长上下文模型（如 DeepSeek、Gemini 4、GPT-6、Claude 5、GLM-5、Qwen 4、Kimi K3、MiniMax M4、混元 HY4 系列），动态调整 Token 预算分配与长上下文提示。
 - **精准厂商预设 (Curated Presets)**：
   - **DeepSeek**：预设 `deepseek-flash`（默认，1M 上下文、支持推理与工具）与 `deepseek-v4-pro`（1M 上下文、支持推理与工具）。
   - **Google Gemini**：预设 `gemini-4-neon`（默认）、`gemini-4-carbon`、`gemini-4-hydrogen`（1M 上下文、支持推理与工具）。
@@ -88,7 +88,7 @@ npm run build
 npm link
 ```
 
-> **首次启动引导**：若尚未配置 AI 厂商，青袂将自动启动交互式配置向导，引导您选择厂商（DeepSeek / Gemini / GLM / Grok / Qwen 等）、输入 API Key、验证网络连通性，并自动完成预设模型选择。
+> **首次启动引导**：若尚未配置 AI 厂商，青袂将自动启动交互式配置向导，引导您选择厂商（DeepSeek / Gemini / OpenAI / Claude / GLM / Grok / Qwen / Kimi / MiniMax / 混元等）、输入 API Key、验证网络连通性，并自动完成预设模型选择。
 
 ---
 

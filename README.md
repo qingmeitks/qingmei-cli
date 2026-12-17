@@ -21,7 +21,7 @@
 - **Integrated Boxed TUI**:
   - Full-screen layout filling terminal width and height with comfortable outer padding; title at the top, input dock and status bar anchored at the bottom.
   - Adaptive dual-line status bar:
-    - **Line 1 (Metrics)**: Context token usage (e.g. `[1.8k/1M (<0.1%)]`), running mode `[interactive]`, active model `[gemini-3.7-flash]`, `[1M]` badge, reasoning effort `[high]`, and untrusted warning.
+    - **Line 1 (Metrics)**: Context token usage (e.g. `[1.8k/1M (<0.1%)]`), running mode `[interactive]`, active model `[gemini-4-neon]`, `[1M]` badge, reasoning effort `[high]`, and untrusted warning.
     - **Line 2 (Adaptive Sessions + Path)**: Standard mode (`[#1 (running)] [#2]*`), compact mode, and ultra-wide collapsed aggregation mode (`#5* [running] (8 sessions: 2 running, 6 ready) | ~/path`).
 - **Workspace Trust & Path Sandboxing**:
   - Automatically prompts for trust when opening unfamiliar repositories. Untrusted workspaces are locked to restricted read-only mode to prevent prompt injection and supply-chain attacks.
@@ -32,7 +32,7 @@
   - **`[readonly]`**: Strictly read-only analysis; file modifications and command execution are physically blocked.
   - **`[chat]`**: **Pure conversation mode**; disables and removes all tool schemas for zero token overhead, ultra-fast responses, and no tool hallucination.
 - **1M Context Awareness**:
-  - Automatically identifies 1M+ context models (DeepSeek-V4 series, Gemini 3.8 / 3.7 / 3.6 series) and dynamically scales token budgeting and prompt strategies.
+  - Automatically identifies 1M+ context models (DeepSeek, Gemini 4, GPT-6, Claude 5, GLM-5, Qwen 4, Kimi K3, MiniMax M4, Hunyuan HY4) and dynamically scales token budgeting and prompt strategies.
 - **Curated Model Presets**:
   - **DeepSeek**: Pre-configured with `deepseek-flash` (default, 1M context, tools + reasoning) and `deepseek-v4-pro` (1M context, tools + reasoning).
   - **Google Gemini**: Pre-configured with `gemini-4-neon` (default), `gemini-4-carbon`, and `gemini-4-hydrogen` (1M context, tools + reasoning).
@@ -88,7 +88,7 @@ npm run build
 npm link
 ```
 
-> **First-Time Setup**: If unconfigured, Qingmei automatically triggers the interactive setup wizard to guide you through selecting a provider (DeepSeek / Gemini / GLM / Grok / Qwen), entering an API key, testing connectivity, and choosing a pre-configured model.
+> **First-Time Setup**: If unconfigured, Qingmei automatically triggers the interactive setup wizard to guide you through selecting a provider (DeepSeek / Gemini / OpenAI / Claude / GLM / Grok / Qwen / Kimi / MiniMax / Hunyuan), entering an API key, testing connectivity, and choosing a pre-configured model.
 
 ---
 

@@ -13,6 +13,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.1.4] - 2026-12-17
+
+### Added
+- **New Official Providers (Moonshot / Kimi, MiniMax, Tencent Hunyuan)**:
+  - **Moonshot / Kimi (`moonshot`)**: Presets `kimi-k3.1-pro` (default), `kimi-k3.1-pro-highspeed`, and `kimi-k3` (1M context, tools + reasoning). Configure via `MOONSHOT_API_KEY` / `MOONSHOT_BASE_URL`.
+  - **MiniMax (`minimax`)**: Presets `MiniMax-M4` (default) and `MiniMax-M4-Highspeed` (1M context, tools + reasoning). Configure via `MINIMAX_API_KEY` / `MINIMAX_BASE_URL`.
+  - **Hunyuan / Tencent HY (`hunyuan`)**: Presets `hy4` (default) and `hy4-flash` (1M context, tools + reasoning) via TokenHub (`https://tokenhub.tencentmaas.com/v1`). Configure via `HUNYUAN_API_KEY` / `HUNYUAN_BASE_URL`.
+
+### Changed
+- **Comprehensive Model Preset Refresh Across All Providers**:
+  - **DeepSeek (`deepseek`)**: Switched default model to `deepseek-flash` alongside `deepseek-v4-pro` (1M context, tools + reasoning).
+  - **Google Gemini (`gemini`)**: Upgraded to Gemini 4 lineup — `gemini-4-neon` (default), `gemini-4-carbon`, and `gemini-4-hydrogen` (removed legacy 3.x presets).
+  - **OpenAI (`openai`)**: Upgraded to GPT-6.3 / 6.2 lineup — `gpt-6.3-astra` (default), `gpt-6.2-astra`, and `gpt-6.2-sol` (removed legacy 5.x presets).
+  - **Anthropic Claude (`anthropic`)**: Upgraded to Claude 5 lineup — `claude-sonnet-5-5` (default), `claude-opus-5-5`, `claude-fable-5-2`, and `claude-haiku-5-5` (removed legacy 4.6 presets).
+  - **GLM / Zhipu AI (`glm`)**: Upgraded to GLM-5 lineup — `GLM-5.4` (default), `GLM-5.3-Flash`, `GLM-5.3`, and `GLM-5` (removed `GLM-5.2`).
+  - **Grok / xAI (`grok`)**: Added `grok-4.7` (default) alongside `grok-4.6`, `grok-4.5` (500k context, tools + reasoning), and `grok-4.3` (1M context).
+  - **Qwen / DashScope (`qwen`)**: Added `qwen4-max` as default alongside `qwen3.8-max`, `qwen3.8-flash`, `qwen3.7-max`, `qwen3.7-plus`, and `qwen3.7-flash`.
+- **Dynamic Metadata Inference & Connection Probe**:
+  - Updated `parseModelMetadataFromId` and `probeConnection` defaults in `LLMClient` to accurately infer context windows and reasoning support for all newly added provider families.
+
+---
+
 ## [0.1.3] - 2026-09-03
 
 ### Added
