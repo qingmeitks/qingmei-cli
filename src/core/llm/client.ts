@@ -58,6 +58,8 @@ export interface LLMClientConfig {
   baseUrl: string;
   defaultModel: string;
   provider: string;
+  maxRetries?: number;
+  retryBaseDelayMs?: number;
 }
 
 export function isUtilityOrNonChatModel(id: string): boolean {
@@ -302,6 +304,12 @@ export function parseModelMetadataFromId(
     lower === 'hy3' ||
     lower.startsWith('hy3-');
 
+  const lacksToolSupport =
+    lower === 'o1-mini' ||
+    lower === 'o1-preview' ||
+    lower.startsWith('o1-mini-') ||
+    lower.startsWith('o1-preview-');
+
   return {
     id,
     name: id,
@@ -310,7 +318,7 @@ export function parseModelMetadataFromId(
     contextWindow,
     is1MContext: is1M,
     hasExplicitContext,
-    supportsTools: !isReasoning,
+    supportsTools: !lacksToolSupport,
     supportsReasoning: isReasoning,
   };
 }
@@ -346,6 +354,129 @@ export function extractModelsFromErrorMessage(errorMsg: string, provider: string
 }
 
 
+export function isRetryableStreamError(err: any): boolean {
+  if (!err) return false;
+  if (err.name === 'AbortError') return false;
+
+  const status = Number(err.status ?? err.statusCode ?? err.response?.status);
+  if (status === 401 || status === 403 || status === 404 || status === 400 || status === 422) {
+    return false;
+  }
+  if (status === 408 || status === 429 || (status >= 500 && status <= 599)) {
+    return true;
+  }
+
+  const msg = String(err.message || err).toLowerCase();
+  return (
+    msg.includes('429') ||
+    msg.includes('rate limit') ||
+    msg.includes('too many requests') ||
+    msg.includes('overloaded') ||
+    msg.includes('502') ||
+    msg.includes('503') ||
+    msg.includes('504') ||
+    msg.includes('529') ||
+    msg.includes('econnreset') ||
+    msg.includes('etimedout') ||
+    msg.includes('epipe') ||
+    msg.includes('socket hang up') ||
+    msg.includes('fetch failed') ||
+    msg.includes('network error')
+  );
+}
+
+export function stripUnsupportedPayloadParams(payload: Record<string, any>, err: any): boolean {
+  const status = Number(err?.status ?? err?.statusCode ?? err?.response?.status);
+  const msg = String(err?.message || err || '').toLowerCase();
+
+  // Only attempt parameter degradation on client-side validation / bad-request errors
+  const isParamError =
+    status === 400 ||
+    status === 422 ||
+    msg.includes('400') ||
+    msg.includes('422') ||
+    msg.includes('unsupported') ||
+    msg.includes('unrecognized') ||
+    msg.includes('unknown field') ||
+    msg.includes('extra_forbidden') ||
+    msg.includes('invalid parameter');
+
+  if (!isParamError) {
+    return false;
+  }
+
+  let stripped = false;
+
+  if (
+    payload.stream_options !== undefined &&
+    (msg.includes('stream_options') || msg.includes('include_usage'))
+  ) {
+    delete payload.stream_options;
+    stripped = true;
+  }
+
+  if (payload.reasoning_effort !== undefined && msg.includes('reasoning_effort')) {
+    delete payload.reasoning_effort;
+    stripped = true;
+  }
+
+  if (
+    payload.thinking_config !== undefined &&
+    (msg.includes('thinking_config') || msg.includes('thinking_budget'))
+  ) {
+    delete payload.thinking_config;
+    stripped = true;
+  }
+
+  if (payload.temperature !== undefined && msg.includes('temperature')) {
+    delete payload.temperature;
+    stripped = true;
+  }
+
+  // Generic unknown/extra parameter error: strip all non-standard optional extensions at once
+  if (
+    !stripped &&
+    (msg.includes('unknown field') ||
+      msg.includes('unrecognized request argument') ||
+      msg.includes('extra_forbidden') ||
+      msg.includes('additional properties are not allowed'))
+  ) {
+    if (payload.thinking_config !== undefined) {
+      delete payload.thinking_config;
+      stripped = true;
+    }
+    if (payload.reasoning_effort !== undefined) {
+      delete payload.reasoning_effort;
+      stripped = true;
+    }
+    if (payload.stream_options !== undefined) {
+      delete payload.stream_options;
+      stripped = true;
+    }
+  }
+
+  return stripped;
+}
+
+function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
+  if (ms <= 0) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new Error('Task was cancelled'));
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new Error('Task was cancelled'));
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
 export class LLMClient {
   private client: OpenAI;
   public config: LLMClientConfig;
@@ -356,6 +487,7 @@ export class LLMClient {
       apiKey: config.apiKey || 'not-needed',
       baseURL: config.baseUrl,
       dangerouslyAllowBrowser: false,
+      maxRetries: 0,
     });
   }
 
@@ -425,10 +557,45 @@ export class LLMClient {
       }
     }
 
-    const stream = await this.client.chat.completions.create(
-      requestPayload as OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming,
-      options.signal ? { signal: options.signal } : undefined
-    );
+    const maxRetries = this.config.maxRetries ?? 3;
+    const retryBaseDelayMs = this.config.retryBaseDelayMs ?? 500;
+    let stream: AsyncIterable<any> | undefined;
+    let transientAttempt = 0;
+    let paramFallbackAttempts = 0;
+
+    while (true) {
+      if (options.signal?.aborted) {
+        throw new Error('Task was cancelled');
+      }
+
+      try {
+        stream = await this.client.chat.completions.create(
+          requestPayload as OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming,
+          options.signal ? { signal: options.signal } : undefined
+        );
+        break;
+      } catch (err: any) {
+        if (options.signal?.aborted || err?.name === 'AbortError') {
+          throw err;
+        }
+
+        // 1. Automatic parameter degradation for OpenAI-compatible endpoints
+        if (paramFallbackAttempts < 3 && stripUnsupportedPayloadParams(requestPayload, err)) {
+          paramFallbackAttempts++;
+          continue;
+        }
+
+        // 2. Exponential backoff retry for transient 429 / 5xx / network errors
+        if (transientAttempt < maxRetries && isRetryableStreamError(err)) {
+          const delayMs = Math.round(retryBaseDelayMs * Math.pow(2, transientAttempt));
+          transientAttempt++;
+          await sleepWithAbort(delayMs, options.signal);
+          continue;
+        }
+
+        throw err;
+      }
+    }
 
     let fullContent = '';
     let fullReasoning = '';
@@ -494,7 +661,8 @@ export class LLMClient {
       }
     }
 
-    const toolCalls: ToolCall[] = Array.from(toolCallsMap.values()).map((entry) => ({
+    const sortedEntries = Array.from(toolCallsMap.entries()).sort(([a], [b]) => a - b);
+    const toolCalls: ToolCall[] = sortedEntries.map(([, entry]) => ({
       id: entry.id,
       type: 'function',
       function: {
@@ -502,6 +670,14 @@ export class LLMClient {
         arguments: entry.arguments || '{}',
       },
     }));
+
+    for (let i = 0; i < sortedEntries.length; i++) {
+      yield {
+        type: 'tool_call_done',
+        index: sortedEntries[i][0],
+        toolCall: toolCalls[i],
+      };
+    }
 
     const finalUsage = lastRawUsage ? extractTokenUsage(lastRawUsage) : undefined;
 
@@ -539,6 +715,9 @@ export class LLMClient {
         toolCalls.push(event.toolCall);
       } else if (event.type === 'done') {
         usage = event.usage;
+        if (toolCalls.length === 0 && event.toolCalls && event.toolCalls.length > 0) {
+          toolCalls.push(...event.toolCalls);
+        }
       }
     }
 
