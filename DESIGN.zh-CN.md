@@ -292,17 +292,20 @@ sequenceDiagram
 
 ## 6. 官方预设厂商与模型矩阵 (Supported Providers)
 
-青袂目前官方预设支持以下 6 大主流 AI 厂商（全量预设模型均原生支持 1M 超长上下文，自动开启 Prompt Cache 追踪）：
+青袂目前官方预设支持以下 10 大主流 AI 厂商（支持长上下文感知，自动开启 Prompt Cache 追踪）：
 
 | 厂商 Provider | ID | 默认模型 | 预设模型列表 | 环境变量 |
 | :--- | :--- | :--- | :--- | :--- |
-| **DeepSeek** | `deepseek` | `deepseek-v4-flash` | `deepseek-v4-flash`, `deepseek-v4-pro` | `DEEPSEEK_API_KEY`, `DEEPSEEK_BASE_URL` |
-| **Google Gemini** | `gemini` | `gemini-3.8-flash` | `gemini-3.8-flash`, `gemini-3.7-flash`, `gemini-3.6-flash`, `gemini-3.1-pro-preview` | `GEMINI_API_KEY`, `GEMINI_BASE_URL` |
-| **Anthropic Claude** | `anthropic` | `claude-sonnet-4-6` | `claude-sonnet-4-6`, `claude-opus-4-6` | `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL` |
-| **OpenAI** | `openai` | `gpt-5.6-sol` | `gpt-5.6-sol`, `gpt-5.6-terra`, `gpt-5.6-luna`, `gpt-5.5`, `gpt-5.4-mini` | `OPENAI_API_KEY`, `OPENAI_BASE_URL` |
-| **GLM / 智谱 AI** | `glm` | `GLM-5.3-Flash` | `GLM-5.3-Flash`, `GLM-5.3`, `GLM-5.2` | `ZHIPU_API_KEY`, `ZHIPU_BASE_URL` |
-| **Grok / xAI** | `grok` | `grok-4.6` | `grok-4.6`, `grok-4.5`, `grok-4.3` | `XAI_API_KEY`, `XAI_BASE_URL` |
-| **Qwen / 通义千问** | `qwen` | `qwen3.8-max` | `qwen3.8-max`, `qwen3.8-flash`, `qwen3.7-max`, `qwen3.7-plus`, `qwen3.7-flash` | `DASHSCOPE_API_KEY`, `DASHSCOPE_BASE_URL` |
+| **DeepSeek** | `deepseek` | `deepseek-flash` | `deepseek-flash`, `deepseek-v4-pro` | `DEEPSEEK_API_KEY`, `DEEPSEEK_BASE_URL` |
+| **Google Gemini** | `gemini` | `gemini-4-neon` | `gemini-4-neon`, `gemini-4-carbon`, `gemini-4-hydrogen` | `GEMINI_API_KEY`, `GEMINI_BASE_URL` |
+| **Anthropic Claude** | `anthropic` | `claude-sonnet-5-5` | `claude-sonnet-5-5`, `claude-opus-5-5`, `claude-fable-5-2`, `claude-haiku-5-5` | `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL` |
+| **OpenAI** | `openai` | `gpt-6.3-astra` | `gpt-6.3-astra`, `gpt-6.2-astra`, `gpt-6.2-sol` | `OPENAI_API_KEY`, `OPENAI_BASE_URL` |
+| **GLM / 智谱 AI** | `glm` | `GLM-5.4` | `GLM-5.4`, `GLM-5.3-Flash`, `GLM-5.3`, `GLM-5` | `ZHIPU_API_KEY`, `ZHIPU_BASE_URL` |
+| **Grok / xAI** | `grok` | `grok-4.7` | `grok-4.7`, `grok-4.6`, `grok-4.5`, `grok-4.3` | `XAI_API_KEY`, `XAI_BASE_URL` |
+| **Qwen / 通义千问** | `qwen` | `qwen4-max` | `qwen4-max`, `qwen3.8-max`, `qwen3.8-flash`, `qwen3.7-max`, `qwen3.7-plus`, `qwen3.7-flash` | `DASHSCOPE_API_KEY`, `DASHSCOPE_BASE_URL` |
+| **Moonshot / Kimi** | `moonshot` | `kimi-k3.1-pro` | `kimi-k3.1-pro`, `kimi-k3.1-pro-highspeed`, `kimi-k3` | `MOONSHOT_API_KEY`, `MOONSHOT_BASE_URL` |
+| **MiniMax** | `minimax` | `MiniMax-M4` | `MiniMax-M4`, `MiniMax-M4-Highspeed` | `MINIMAX_API_KEY`, `MINIMAX_BASE_URL` |
+| **Hunyuan / 腾讯混元 (HY)** | `hunyuan` | `hy4` | `hy4`, `hy4-flash` | `HUNYUAN_API_KEY`, `HUNYUAN_BASE_URL` |
 
 ---
 

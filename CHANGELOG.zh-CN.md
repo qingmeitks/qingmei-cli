@@ -12,6 +12,28 @@
 
 ---
 
+## [0.1.4] - 2026-12-17
+
+### 新增特性 (Added)
+- **新增三大官方厂商预设（Moonshot / Kimi、MiniMax、腾讯混元 HY）**：
+  - **Moonshot / Kimi (`moonshot`)**：预设 `kimi-k3.1-pro`（默认）、`kimi-k3.1-pro-highspeed`、`kimi-k3`（1M 上下文、支持推理与工具），通过 `MOONSHOT_API_KEY` / `MOONSHOT_BASE_URL` 配置。
+  - **MiniMax (`minimax`)**：预设 `MiniMax-M4`（默认）、`MiniMax-M4-Highspeed`（1M 上下文、支持推理与工具），通过 `MINIMAX_API_KEY` / `MINIMAX_BASE_URL` 配置。
+  - **Hunyuan / 腾讯混元 (`hunyuan`)**：通过 TokenHub（`https://tokenhub.tencentmaas.com/v1`）预设 `hy4`（默认）、`hy4-flash`（1M 上下文、支持推理与工具），通过 `HUNYUAN_API_KEY` / `HUNYUAN_BASE_URL` 配置。
+
+### 体验优化 (Changed)
+- **全量主流厂商模型预设迭代升级**：
+  - **DeepSeek (`deepseek`)**：默认模型切换为 `deepseek-flash`，保留 `deepseek-v4-pro`（1M 上下文、支持推理与工具）。
+  - **Google Gemini (`gemini`)**：全面升级至 Gemini 4 系列 — `gemini-4-neon`（默认）、`gemini-4-carbon`、`gemini-4-hydrogen`（移除旧版 3.x 预设）。
+  - **OpenAI (`openai`)**：升级至 GPT-6.3 / 6.2 系列 — `gpt-6.3-astra`（默认）、`gpt-6.2-astra`、`gpt-6.2-sol`（移除旧版 5.x 预设）。
+  - **Anthropic Claude (`anthropic`)**：升级至 Claude 5 系列 — `claude-sonnet-5-5`（默认）、`claude-opus-5-5`、`claude-fable-5-2`、`claude-haiku-5-5`（移除旧版 4.6 预设）。
+  - **GLM / 智谱 AI (`glm`)**：升级至 GLM-5 系列 — `GLM-5.4`（默认）、`GLM-5.3-Flash`、`GLM-5.3`、`GLM-5`（移除 `GLM-5.2`）。
+  - **Grok / xAI (`grok`)**：新增 `grok-4.7`（默认），保留 `grok-4.6`、`grok-4.5`（500k 上下文、支持推理与工具）及 `grok-4.3`（1M 上下文）。
+  - **Qwen / 通义千问 (`qwen`)**：新增 `qwen4-max` 作为默认模型，保留 `qwen3.8-max`、`qwen3.8-flash`、`qwen3.7-max`、`qwen3.7-plus`、`qwen3.7-flash`。
+- **模型元数据推导与探针更新**：
+  - 同步更新 `LLMClient` 中的上下文窗口识别、推理能力判定与连通性探针默认模型，全面覆盖 10 大官方预设厂商。
+
+---
+
 ## [0.1.3] - 2026-09-03
 
 ### 新增特性 (Added)

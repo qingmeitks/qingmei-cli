@@ -214,28 +214,46 @@ export function parseModelMetadataFromId(
       contextWindow = parseInt(numMatch[1], 10);
       hasExplicitContext = true;
     } else if (
+      lower.includes('grok-4.7') ||
+      lower.includes('grok-4.6') ||
+      lower.includes('grok-4.5')
+    ) {
+      contextWindow = 500000;
+      hasExplicitContext = true;
+    } else if (lower === 'hy3' || lower.startsWith('hy3-')) {
+      contextWindow = 256000;
+      hasExplicitContext = true;
+    } else if (
       lower.includes('long') ||
       lower.includes('gemini') ||
       lower.includes('kimi') ||
       lower.includes('moonshot') ||
+      lower.includes('minimax-m4') ||
+      lower.includes('minimax-m3') ||
+      lower === 'hy4' ||
+      lower.startsWith('hy4-') ||
+      lower.includes('deepseek-flash') ||
       lower.includes('deepseek-v4') ||
       lower.includes('deepseek-r2') ||
       (lower.includes('deepseek') && (lower.includes('v4') || lower.includes('1m'))) ||
+      lower.includes('gpt-6') ||
       lower.includes('gpt-5') ||
+      lower.includes('astra') ||
       lower.includes('sol') ||
       lower.includes('terra') ||
       lower.includes('luna') ||
       lower.includes('glm-5') ||
       lower.includes('grok-4') ||
       lower.includes('qwen') ||
-      lower.includes('qwen3')
+      lower.includes('qwen3') ||
+      lower.includes('qwen4')
     ) {
       contextWindow = 1000000;
       hasExplicitContext = true;
     } else if (
       lower.includes('claude')
     ) {
-      // Claude 4.x series: 1M context window
+      // Claude 4.x / 5.x series: 1M context window
       contextWindow = 1000000;
       hasExplicitContext = true;
     }
@@ -259,11 +277,30 @@ export function parseModelMetadataFromId(
     lower.includes('o4') ||
     lower.includes('flash') ||
     lower.includes('zero') ||
+    lower.includes('astra') ||
     lower.includes('sol') ||
     lower.includes('terra') ||
     lower.includes('luna') ||
+    lower.includes('gpt-6') ||
     lower.includes('gpt-5.5') ||
-    lower.includes('gpt-5.6');
+    lower.includes('gpt-5.6') ||
+    lower.includes('gemini-4') ||
+    lower.includes('claude-sonnet-5') ||
+    lower.includes('claude-opus-5') ||
+    lower.includes('claude-fable-5') ||
+    lower.includes('claude-haiku-5') ||
+    lower.includes('qwen4') ||
+    lower.includes('glm-5.4') ||
+    lower.includes('grok-4.7') ||
+    lower.includes('grok-4.6') ||
+    lower.includes('grok-4.5') ||
+    lower.includes('kimi-k3') ||
+    lower.includes('minimax-m4') ||
+    lower.includes('minimax-m3') ||
+    lower === 'hy4' ||
+    lower.startsWith('hy4-') ||
+    lower === 'hy3' ||
+    lower.startsWith('hy3-');
 
   return {
     id,
@@ -522,18 +559,24 @@ export class LLMClient {
       model ||
       (this.config.defaultModel && this.config.defaultModel !== 'dummy' ? this.config.defaultModel : undefined) ||
       (this.config.provider === 'deepseek'
-        ? 'deepseek-v4-flash'
+        ? 'deepseek-flash'
         : this.config.provider === 'gemini'
-        ? 'gemini-3.8-flash'
+        ? 'gemini-4-neon'
         : this.config.provider === 'anthropic'
-        ? 'claude-sonnet-4-6'
+        ? 'claude-sonnet-5-5'
         : this.config.provider === 'grok'
-        ? 'grok-4.6'
+        ? 'grok-4.7'
         : this.config.provider === 'glm'
-        ? 'GLM-5.3-Flash'
+        ? 'GLM-5.4'
         : this.config.provider === 'qwen'
-        ? 'qwen3.8-max'
-        : 'gpt-5.6-sol');
+        ? 'qwen4-max'
+        : this.config.provider === 'moonshot'
+        ? 'kimi-k3.1-pro'
+        : this.config.provider === 'minimax'
+        ? 'MiniMax-M4'
+        : this.config.provider === 'hunyuan'
+        ? 'hy4'
+        : 'gpt-6.3-astra');
 
     try {
       await this.client.chat.completions.create({
