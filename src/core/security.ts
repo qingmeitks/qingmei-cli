@@ -1,5 +1,6 @@
-import { AgentTool, ToolExecutionContext } from '../tools/types.js';
+import { AgentTool, ToolExecutionContext, ConfirmActionDetails } from '../tools/types.js';
 import { isPathContained } from './security/trust.js';
+import { buildEditDiffPreview, buildWriteDiffPreview } from './diff.js';
 
 export interface SecurityCheckResult {
   allowed: boolean;
@@ -204,21 +205,53 @@ export class SecurityGuard {
     // If confirmation callback is provided, prompt user
     if (context.confirmAction) {
       let desc: string;
+      let details: ConfirmActionDetails | undefined;
+
       if (tool.name === 'run_command') {
         const riskTag = shellRisk.risk === 'high' ? ` [HIGH RISK: ${shellRisk.reason}]` : '';
         desc = `Execute shell command${riskTag}: "${args.command}"`;
-      } else if (tool.name === 'edit_file') {
-        const oldLines = typeof args.oldText === 'string' ? args.oldText.split('\n').length : 0;
-        const newLines = typeof args.newText === 'string' ? args.newText.split('\n').length : 0;
-        desc = `Edit file "${args.path}" (-${oldLines}/+${newLines} lines${args.replaceAll ? ', replaceAll' : ''})`;
-      } else if (tool.name === 'write_file') {
-        const bytes = typeof args.content === 'string' ? Buffer.byteLength(args.content, 'utf-8') : 0;
-        desc = `Write file "${args.path}" (${bytes} bytes)`;
+      } else if (
+        tool.name === 'edit_file' &&
+        typeof args.path === 'string' &&
+        typeof args.oldText === 'string' &&
+        typeof args.newText === 'string'
+      ) {
+        const preview = buildEditDiffPreview(
+          args.path,
+          args.oldText,
+          args.newText,
+          context.workingDirectory,
+          Boolean(args.replaceAll)
+        );
+        desc = preview.summary;
+        details = {
+          toolName: tool.name,
+          title: preview.title,
+          summary: preview.summary,
+          diffLines: preview.lines,
+        };
+      } else if (
+        tool.name === 'write_file' &&
+        typeof args.path === 'string' &&
+        typeof args.content === 'string'
+      ) {
+        const preview = buildWriteDiffPreview(
+          args.path,
+          args.content,
+          context.workingDirectory
+        );
+        desc = preview.summary;
+        details = {
+          toolName: tool.name,
+          title: preview.title,
+          summary: preview.summary,
+          diffLines: preview.lines,
+        };
       } else {
         desc = `Call mutating tool: ${tool.name} (${JSON.stringify(args)})`;
       }
 
-      const approved = await context.confirmAction(desc);
+      const approved = await context.confirmAction(desc, details);
       if (approved) {
         return { allowed: true };
       }

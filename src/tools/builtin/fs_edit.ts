@@ -186,6 +186,15 @@ export const editFileTool: AgentTool = {
       const finalContent = usesCRLF ? updatedNormalized.replace(/\n/g, '\r\n') : updatedNormalized;
       fs.writeFileSync(filePath, finalContent, 'utf-8');
 
+      context.onFileMutated?.({
+        filePath,
+        displayPath: targetPath,
+        toolName: 'edit_file',
+        existedBefore: true,
+        previousContent: originalContent,
+        newContent: finalContent,
+      });
+
       const preview = buildCompactDiffPreview(normalizedOld, normalizedNew, firstMatchLine);
 
       return {

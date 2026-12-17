@@ -24,8 +24,10 @@ import {
   runSelectModal,
   runMultiselectModal,
   runConfirmModal,
+  runDiffConfirmModal,
   runTextModal,
 } from './modals.js';
+import { DiffLine } from '../../core/diff.js';
 import { renderScreenFrame } from './viewport_renderer.js';
 
 // Re-export modular UI utilities & types for backward compatibility
@@ -277,6 +279,15 @@ export class TuiPrompt {
     initialValue?: boolean;
   }): Promise<boolean> {
     return runConfirmModal(options, this.getModalHost());
+  }
+
+  async diffConfirmModal(options: {
+    title: string;
+    summary: string;
+    diffLines: DiffLine[];
+    initialValue?: boolean;
+  }): Promise<boolean> {
+    return runDiffConfirmModal(options, this.getModalHost());
   }
 
   async textModal(options: {

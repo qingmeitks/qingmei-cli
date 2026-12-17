@@ -1,6 +1,7 @@
 import readline from 'readline';
 import chalk from 'chalk';
 import { getStringWidth, truncateAnsi } from './layout.js';
+import { DiffLine } from '../../core/diff.js';
 
 export interface ModalOption {
   value: string;
@@ -27,6 +28,14 @@ export type ModalState =
       title: string;
       message: string;
       selectedIndex: number; // 0: Yes, 1: No
+    }
+  | {
+      type: 'diff_confirm';
+      title: string;
+      summary: string;
+      diffLines: DiffLine[];
+      scrollOffset: number;
+      selectedIndex: number; // 0: Yes (Apply), 1: No (Reject)
     }
   | {
       type: 'text';
@@ -147,6 +156,49 @@ export function renderModalOverlay(modal: ModalState | null, contentWidth: numbe
       '',
       chalk.dim('(Left/Right or Tab toggle, Enter Confirm, Esc Cancel)'),
     ];
+    return renderModalFrame(chalk.bold.yellowBright(title), modalWidth, body);
+  }
+
+  if (modal.type === 'diff_confirm') {
+    const { title, summary, diffLines, scrollOffset, selectedIndex } = modal;
+    const modalWidth = Math.min(contentWidth - 4, 88);
+    const maxVisibleDiff = 12;
+    const total = diffLines.length;
+    const maxScroll = Math.max(0, total - maxVisibleDiff);
+    const clampedOffset = Math.max(0, Math.min(scrollOffset, maxScroll));
+    const visible = diffLines.slice(clampedOffset, clampedOffset + maxVisibleDiff);
+
+    const styleDiffLine = (line: DiffLine): string => {
+      if (line.type === 'header') return chalk.cyanBright(line.text);
+      if (line.type === 'add') return chalk.green(line.text);
+      if (line.type === 'del') return chalk.red(line.text);
+      if (line.type === 'info') return chalk.yellow.dim(line.text);
+      return chalk.dim(line.text);
+    };
+
+    const body: string[] = ['', chalk.whiteBright(summary), ''];
+    for (const dl of visible) {
+      body.push(styleDiffLine(dl));
+    }
+
+    if (total > maxVisibleDiff) {
+      const endLine = Math.min(total, clampedOffset + maxVisibleDiff);
+      body.push(chalk.dim(`[lines ${clampedOffset + 1}-${endLine}/${total} — Up/Down to scroll]`));
+    }
+
+    body.push('');
+    const yesBtn =
+      selectedIndex === 0
+        ? chalk.bgCyan.black.bold('  [ Yes (Apply) ]  ')
+        : chalk.dim('  [ Yes (Apply) ]  ');
+    const noBtn =
+      selectedIndex === 1
+        ? chalk.bgRed.white.bold('  [ No (Reject) ]  ')
+        : chalk.dim('  [ No (Reject) ]  ');
+    body.push(`    ${yesBtn}      ${noBtn}`);
+    body.push('');
+    body.push(chalk.dim('(Up/Down Scroll, Left/Right Toggle, y/n or Enter Confirm, Esc Reject)'));
+
     return renderModalFrame(chalk.bold.yellowBright(title), modalWidth, body);
   }
 
@@ -517,6 +569,117 @@ export async function runTextModal(
         buffer = buffer.slice(0, cursorIndex) + str + buffer.slice(cursorIndex);
         cursorIndex++;
         update();
+      }
+    };
+
+    process.stdin.on('keypress', onKeypress);
+  });
+}
+
+export async function runDiffConfirmModal(
+  options: {
+    title: string;
+    summary: string;
+    diffLines: DiffLine[];
+    initialValue?: boolean;
+  },
+  host: ModalHostCallbacks
+): Promise<boolean> {
+  if (!process.stdin.isTTY) {
+    return options.initialValue !== false;
+  }
+
+  return new Promise((resolve) => {
+    let selectedIndex = options.initialValue !== false ? 0 : 1;
+    let scrollOffset = 0;
+    const maxVisibleDiff = 12;
+    const maxScroll = Math.max(0, options.diffLines.length - maxVisibleDiff);
+
+    const update = () => {
+      host.setModal({
+        type: 'diff_confirm',
+        title: options.title,
+        summary: options.summary,
+        diffLines: options.diffLines,
+        scrollOffset,
+        selectedIndex,
+      });
+      host.render();
+    };
+
+    enableModalKeypressMode();
+    update();
+
+    const cleanup = () => {
+      process.stdin.removeListener('keypress', onKeypress);
+    };
+
+    const onKeypress = (str: string | undefined, key: readline.Key) => {
+      if (!key) return;
+
+      if (key.name === 'up') {
+        if (scrollOffset > 0) {
+          scrollOffset = Math.max(0, scrollOffset - 1);
+          update();
+        }
+        return;
+      }
+
+      if (key.name === 'down') {
+        if (scrollOffset < maxScroll) {
+          scrollOffset = Math.min(maxScroll, scrollOffset + 1);
+          update();
+        }
+        return;
+      }
+
+      if (key.name === 'pageup') {
+        scrollOffset = Math.max(0, scrollOffset - maxVisibleDiff);
+        update();
+        return;
+      }
+
+      if (key.name === 'pagedown') {
+        scrollOffset = Math.min(maxScroll, scrollOffset + maxVisibleDiff);
+        update();
+        return;
+      }
+
+      if (key.name === 'left' || key.name === 'right' || key.name === 'tab') {
+        selectedIndex = selectedIndex === 0 ? 1 : 0;
+        update();
+        return;
+      }
+
+      if (str === 'y' || str === 'Y') {
+        cleanup();
+        host.setModal(null);
+        host.render();
+        resolve(true);
+        return;
+      }
+
+      if (str === 'n' || str === 'N') {
+        cleanup();
+        host.setModal(null);
+        host.render();
+        resolve(false);
+        return;
+      }
+
+      if (key.name === 'return') {
+        cleanup();
+        host.setModal(null);
+        host.render();
+        resolve(selectedIndex === 0);
+        return;
+      }
+
+      if (key.name === 'escape' || (key.ctrl && key.name === 'c')) {
+        cleanup();
+        host.setModal(null);
+        host.render();
+        resolve(false);
       }
     };
 

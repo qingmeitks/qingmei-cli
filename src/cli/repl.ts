@@ -282,15 +282,23 @@ export async function startRepl(): Promise<void> {
             tuiPrompt.setLiveLines([`${statusIcon} ${chalk.dim(name)} ${durationStr}`]);
             tuiPrompt.updateSpinner('Thinking... (Esc / Ctrl+C to stop)');
           },
-          onConfirm: async (description) => {
+          onConfirm: async (description, details) => {
             tuiPrompt.stopSpinner();
             tuiPrompt.clearLiveLines();
             process.stdin.removeListener('keypress', onInterruptKey);
-            const confirmed = await tuiPrompt.confirmModal({
-              title: 'Confirm Tool Action',
-              message: `Allow action: ${description}`,
-              initialValue: true,
-            });
+            const confirmed =
+              details?.diffLines && details.diffLines.length > 0
+                ? await tuiPrompt.diffConfirmModal({
+                    title: details.title || 'Confirm File Change',
+                    summary: details.summary || description,
+                    diffLines: details.diffLines,
+                    initialValue: true,
+                  })
+                : await tuiPrompt.confirmModal({
+                    title: 'Confirm Tool Action',
+                    message: `Allow action: ${description}`,
+                    initialValue: true,
+                  });
             process.stdin.on('keypress', onInterruptKey);
             tuiPrompt.startSpinner('Executing... (Esc / Ctrl+C to stop)');
             return confirmed;

@@ -31,6 +31,7 @@ export const SLASH_COMMANDS: SlashCommandInfo[] = [
   { command: '/mcp', description: 'Check MCP server connections and tools' },
   { command: '/trust', description: 'Trust current workspace to enable full tools' },
   { command: '/untrust', description: 'Untrust workspace (restricted mode)' },
+  { command: '/undo', description: 'Rollback recent file edits/writes (/undo [count|list])' },
   { command: '/compact', description: 'Compact and optimize context memory' },
   { command: '/usage', description: 'Show Token consumption and cache hit rate metrics' },
   { command: '/stats', description: 'Show session activity diagnostics and tool statistics' },

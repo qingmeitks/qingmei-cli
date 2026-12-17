@@ -1,5 +1,6 @@
 import { ChatMessage, ToolCall } from '../llm/types.js';
 import { TurnStats } from '../stats/types.js';
+import { ConfirmActionDetails } from '../../tools/types.js';
 
 export type SessionStatus = 'ready' | 'running' | 'waiting_confirm' | 'done' | 'error';
 
@@ -20,7 +21,7 @@ export interface SessionInstanceCallbacks {
   onTextChunk?: (delta: string) => void;
   onToolCallStart?: (name: string, id: string) => void;
   onToolCallResult?: (name: string, result: string, durationMs: number, success: boolean) => void;
-  onConfirm?: (description: string) => Promise<boolean>;
+  onConfirm?: (description: string, details?: ConfirmActionDetails) => Promise<boolean>;
   onStatusChange?: (status: SessionStatus, detail?: string) => void;
   onCompleted?: (finalReply: string) => void;
   onError?: (error: Error) => void;

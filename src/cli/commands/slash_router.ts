@@ -63,6 +63,7 @@ export async function handleSlashCommand(
         `  ${chalk.cyan('/mcp')}              - Check MCP server connections and tools`,
         `  ${chalk.cyan('/trust [path]')}     - Trust current workspace (enable full tools)`,
         `  ${chalk.cyan('/untrust [path]')}   - Untrust workspace (switch to restricted mode)`,
+        `  ${chalk.cyan('/undo [n|list]')}    - Rollback recent file edits/writes in this session`,
         `  ${chalk.cyan('/compact')}          - Compact and optimize context memory`,
         `  ${chalk.cyan('/usage')}            - Show Token consumption and cache hit rate metrics`,
         `  ${chalk.cyan('/stats')}            - Show session activity diagnostics and tool statistics`,
@@ -516,6 +517,54 @@ export async function handleSlashCommand(
       tuiPrompt.addHistory(chalk.yellow(`! Untrusted workspace: ${targetDir} (switched to restricted [readonly] mode)`));
       tuiPrompt.addHistory('');
       clearTerminal();
+      break;
+    }
+
+    case 'undo': {
+      const subArg = arg.trim().toLowerCase();
+      const changes = agent.fileChanges.list();
+
+      if (changes.length === 0) {
+        tuiPrompt.addHistory(chalk.gray('No file changes recorded in this session to undo.'));
+        tuiPrompt.addHistory('');
+        break;
+      }
+
+      if (subArg === 'list') {
+        const listLines = [chalk.bold(`Recorded File Changes (${changes.length}, newest first):`)];
+        const reversed = [...changes].reverse();
+        reversed.forEach((rec, idx) => {
+          const actionTag = rec.existedBefore ? 'modified' : 'created';
+          listLines.push(
+            `  ${chalk.cyan(`#${idx + 1}`)} ${rec.displayPath} ${chalk.dim(`[${rec.toolName}, ${actionTag}]`)}`
+          );
+        });
+        listLines.push(chalk.dim('  Tip: Run "/undo" to revert the latest change, or "/undo <count>".'));
+        listLines.push('');
+        tuiPrompt.addHistory(listLines);
+        break;
+      }
+
+      const count = subArg ? parseInt(subArg, 10) : 1;
+      if (isNaN(count) || count < 1) {
+        tuiPrompt.addHistory(chalk.yellow(`Invalid argument "${arg}". Use "/undo", "/undo <count>", or "/undo list".`));
+        tuiPrompt.addHistory('');
+        break;
+      }
+
+      const results = agent.undoLastFileChanges(count);
+      const outLines: string[] = [];
+      for (const r of results) {
+        if (r.ok) {
+          const verb = r.action === 'deleted' ? 'Removed newly created file' : 'Restored file';
+          outLines.push(chalk.green(`✓ ${verb}: ${r.displayPath}`));
+        } else {
+          outLines.push(chalk.red(`✗ Failed to undo ${r.displayPath}: ${r.error}`));
+        }
+      }
+      outLines.push(chalk.dim(`Remaining undo stack: ${agent.fileChanges.count} change(s)`));
+      outLines.push('');
+      tuiPrompt.addHistory(outLines);
       break;
     }
 

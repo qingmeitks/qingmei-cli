@@ -18,17 +18,18 @@ import {
 import { SkillManager } from '../skills/manager.js';
 import { MCPManager } from '../mcp/manager.js';
 import { SecurityMode, ModelMetadata, ThinkingEffort, CompactionConfig } from '../config/types.js';
-import { ToolExecutionContext } from '../tools/types.js';
+import { ToolExecutionContext, ConfirmActionDetails } from '../tools/types.js';
 import { getModelMetadata } from '../config/loader.js';
 import { SessionTracker } from './stats/tracker.js';
 import { TurnStats } from './stats/types.js';
+import { FileChangeTracker, UndoOperationResult } from './undo.js';
 
 export interface AgentCallbacks {
   onReasoningChunk?: (delta: string) => void;
   onTextChunk?: (delta: string) => void;
   onToolCallStart?: (name: string, id: string) => void;
   onToolCallResult?: (name: string, result: string, durationMs: number, success: boolean) => void;
-  onConfirm?: (description: string) => Promise<boolean>;
+  onConfirm?: (description: string, details?: ConfirmActionDetails) => Promise<boolean>;
   onTurnCompleted?: (stats: TurnStats) => void;
 }
 
@@ -102,6 +103,14 @@ export class QingmeiAgent {
 
   get tracker(): SessionTracker {
     return this.pool.activeSession.tracker;
+  }
+
+  get fileChanges(): FileChangeTracker {
+    return this.pool.activeSession.fileChanges;
+  }
+
+  undoLastFileChanges(count = 1): UndoOperationResult[] {
+    return this.pool.activeSession.fileChanges.undoLast(count);
   }
 
   setWorkspaceTrusted(trusted: boolean): void {

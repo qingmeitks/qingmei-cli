@@ -32,7 +32,19 @@ export const writeFileTool: AgentTool = {
         fs.mkdirSync(dir, { recursive: true });
       }
 
+      const existedBefore = fs.existsSync(filePath) && fs.statSync(filePath).isFile();
+      const previousContent = existedBefore ? fs.readFileSync(filePath, 'utf-8') : null;
+
       fs.writeFileSync(filePath, args.content, 'utf-8');
+
+      context.onFileMutated?.({
+        filePath,
+        displayPath: args.path,
+        toolName: 'write_file',
+        existedBefore,
+        previousContent,
+        newContent: args.content,
+      });
 
       return {
         success: true,

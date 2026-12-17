@@ -4,9 +4,10 @@ import { LLMClient } from '../llm/client.js';
 import { ToolDispatcher } from '../dispatcher.js';
 import { ContextManager } from '../context.js';
 import { ModelMetadata, SecurityMode, ThinkingEffort } from '../../config/types.js';
-import { ToolExecutionContext } from '../../tools/types.js';
+import { ToolExecutionContext, ConfirmActionDetails } from '../../tools/types.js';
 import { SessionStatus, SessionSummary, SessionInstanceCallbacks } from './types.js';
 import { SessionTracker } from '../stats/tracker.js';
+import { FileChangeTracker } from '../undo.js';
 
 export interface SessionInstanceConfig {
   id?: string;
@@ -34,6 +35,7 @@ export class SessionInstance {
   public currentAction?: string;
   public sessionManager: SessionManager;
   public tracker: SessionTracker;
+  public fileChanges: FileChangeTracker = new FileChangeTracker();
   public historyLines: string[] = [];
   public draftInput: string = '';
   public workingDirectory: string;
@@ -264,11 +266,14 @@ export class SessionInstance {
             securityMode: this.securityMode,
             isWorkspaceTrusted: this.isWorkspaceTrusted,
             signal,
-            confirmAction: async (desc: string) => {
+            onFileMutated: (record) => {
+              this.fileChanges.record(record);
+            },
+            confirmAction: async (desc: string, details?: ConfirmActionDetails) => {
               this.setStatus('waiting_confirm', `confirming ${desc}`);
               callbacks.onStatusChange?.('waiting_confirm', desc);
               try {
-                const confirmed = callbacks.onConfirm ? await callbacks.onConfirm(desc) : true;
+                const confirmed = callbacks.onConfirm ? await callbacks.onConfirm(desc, details) : true;
                 return confirmed;
               } finally {
                 this.setStatus('running', `executing tool`);
