@@ -7,6 +7,11 @@ import {
   formatTurnSummary,
   formatExitSummary,
 } from '../../src/core/stats/tracker.js';
+import {
+  getModelPricing,
+  calculateTokenCost,
+  formatUsd,
+} from '../../src/core/stats/pricing.js';
 
 describe('Token Usage Extraction and Metrics Calculation', () => {
   it('correctly extracts standard OpenAI usage with prompt_tokens_details', () => {
@@ -196,5 +201,48 @@ describe('Text Formatters (Minimalist / No Emojis)', () => {
     expect(exitText).toContain('Total:      5,800');
     // Ensure no emoji characters
     expect(/[\u{1F300}-\u{1F9FF}]/u.test(exitText!)).toBe(false);
+  });
+
+  it('calculates model pricing, cache savings, and formats cost in turn & exit summaries', () => {
+    const claudePricing = getModelPricing('claude-sonnet-5-5', 'anthropic');
+    expect(claudePricing).not.toBeNull();
+    expect(getModelPricing('llama3', 'ollama')).toBeNull();
+    expect(getModelPricing('unknown-local-model', 'custom')).toBeNull();
+
+    // 1M input (800k cached, 200k uncached), 100k output on Claude Sonnet ($3 / $0.30 / $15 per 1M)
+    // uncached input: 0.2 * 3 = $0.60, cached input: 0.8 * 0.30 = $0.24, output: 0.1 * 15 = $1.50
+    // total = $2.34, uncached equivalent = $3.00 + $1.50 = $4.50, savings = $2.16
+    const breakdown = calculateTokenCost(
+      { promptTokens: 1_000_000, cachedTokens: 800_000, completionTokens: 100_000 },
+      claudePricing!
+    );
+    expect(breakdown.totalCostUsd).toBeCloseTo(2.34, 4);
+    expect(breakdown.cacheSavingsUsd).toBeCloseTo(2.16, 4);
+
+    expect(formatUsd(0)).toBe('$0.00');
+    expect(formatUsd(0.00002)).toBe('<$0.0001');
+    expect(formatUsd(0.0045)).toBe('$0.0045');
+    expect(formatUsd(0.256)).toBe('$0.256');
+    expect(formatUsd(2.34)).toBe('$2.34');
+
+    const tracker = new SessionTracker();
+    tracker.recordTurn(
+      {
+        promptTokens: 100_000,
+        completionTokens: 10_000,
+        totalTokens: 110_000,
+        cachedTokens: 80_000,
+        cacheHitRate: 80,
+      },
+      1800,
+      'claude-sonnet-5-5',
+      'anthropic'
+    );
+
+    const lastTurn = tracker.getLastTurn()!;
+    expect(formatTurnSummary(lastTurn)).toContain('~$0.234');
+
+    const exitText = formatExitSummary(tracker.getActivitySummary())!;
+    expect(exitText).toContain('Est. Cost:  $0.234 (saved $0.216 via cache)');
   });
 });

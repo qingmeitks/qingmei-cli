@@ -437,10 +437,17 @@ export class SessionInstance {
             }
           : undefined;
 
-        this.tracker.recordTurn(finalTurnUsage, turnDurationMs);
+        this.tracker.recordTurn(
+          finalTurnUsage,
+          turnDurationMs,
+          this.activeModel.id,
+          this.llmClient.config.provider
+        );
         callbacks.onTurnCompleted?.({
           durationMs: turnDurationMs,
           usage: finalTurnUsage,
+          cost: this.tracker.getLastTurn()?.cost,
+          modelId: this.activeModel.id,
         });
 
         this.setStatus('done');
@@ -464,10 +471,17 @@ export class SessionInstance {
             }
           : undefined;
 
-        this.tracker.recordTurn(finalTurnUsage, turnDurationMs);
+        this.tracker.recordTurn(
+          finalTurnUsage,
+          turnDurationMs,
+          this.activeModel.id,
+          this.llmClient.config.provider
+        );
         callbacks.onTurnCompleted?.({
           durationMs: turnDurationMs,
           usage: finalTurnUsage,
+          cost: this.tracker.getLastTurn()?.cost,
+          modelId: this.activeModel.id,
         });
 
         const isCancelled = signal.aborted || err.name === 'AbortError' || err.message?.includes('cancelled') || err.message?.includes('aborted');

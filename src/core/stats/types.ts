@@ -1,4 +1,5 @@
 import { TokenUsage } from '../llm/types.js';
+import { CostBreakdown } from './pricing.js';
 
 export interface ToolActivityStats {
   calls: number;
@@ -10,6 +11,8 @@ export interface ToolActivityStats {
 export interface TurnStats {
   durationMs: number;
   usage?: TokenUsage;
+  cost?: CostBreakdown;
+  modelId?: string;
 }
 
 export interface UsageSummary {
@@ -19,6 +22,8 @@ export interface UsageSummary {
   totalReasoningTokens: number;
   totalCachedTokens: number;
   overallCacheHitRate: number; // 0.0 ~ 100.0%
+  estimatedCostUsd: number;
+  estimatedCacheSavingsUsd: number;
   lastTurn?: TurnStats;
 }
 

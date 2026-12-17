@@ -2,6 +2,7 @@ import chalk from 'chalk';
 import { QingmeiAgent } from '../../core/agent.js';
 import { TuiPrompt } from '../ui/prompt.js';
 import { formatDuration, formatNumber } from '../../core/stats/tracker.js';
+import { formatUsd, getModelPricing } from '../../core/stats/pricing.js';
 
 export async function handleUsageCommand(
   _arg: string,
@@ -31,13 +32,34 @@ export async function handleUsageCommand(
   const total = usage.totalPromptTokens + usage.totalCompletionTokens;
   lines.push(`Total Tokens:         ${formatNumber(total)}`);
 
+  const activePricing = getModelPricing(agent.activeModel.id, agent.llmClient.config.provider);
+  if (usage.estimatedCostUsd > 0) {
+    lines.push(`Est. Session Cost:    ${chalk.cyan(formatUsd(usage.estimatedCostUsd))}`);
+    if (usage.estimatedCacheSavingsUsd > 0) {
+      lines.push(
+        `  - Cache Savings:    ${chalk.green(formatUsd(usage.estimatedCacheSavingsUsd))} saved via Prompt Cache`
+      );
+    }
+  }
+  if (activePricing) {
+    lines.push(
+      chalk.dim(
+        `Active Model Rate:    $${activePricing.inputPer1M}/1M in, $${activePricing.cachedInputPer1M}/1M cached, $${activePricing.outputPer1M}/1M out (${agent.activeModel.id})`
+      )
+    );
+  }
+
   if (usage.lastTurn && usage.lastTurn.usage) {
     const lt = usage.lastTurn.usage;
+    const costNote =
+      usage.lastTurn.cost && usage.lastTurn.cost.totalCostUsd > 0
+        ? ` | Cost: ~${formatUsd(usage.lastTurn.cost.totalCostUsd)}`
+        : '';
     lines.push('');
     lines.push(chalk.dim('Last Turn:'));
     lines.push(
       chalk.dim(
-        `  Input: ${formatNumber(lt.promptTokens)} (cached: ${formatNumber(lt.cachedTokens)}, ${lt.cacheHitRate}%) | Output: ${formatNumber(lt.completionTokens)} | Duration: ${formatDuration(usage.lastTurn.durationMs)}`
+        `  Input: ${formatNumber(lt.promptTokens)} (cached: ${formatNumber(lt.cachedTokens)}, ${lt.cacheHitRate}%) | Output: ${formatNumber(lt.completionTokens)} | Duration: ${formatDuration(usage.lastTurn.durationMs)}${costNote}`
       )
     );
   }
@@ -97,6 +119,13 @@ export async function handleStatsCommand(
 
   const total = activity.usage.totalPromptTokens + activity.usage.totalCompletionTokens;
   lines.push(`  - Total:  ${formatNumber(total)}`);
+  if (activity.usage.estimatedCostUsd > 0) {
+    const savings =
+      activity.usage.estimatedCacheSavingsUsd > 0
+        ? ` (saved ${formatUsd(activity.usage.estimatedCacheSavingsUsd)} via cache)`
+        : '';
+    lines.push(`  - Cost:   ~${formatUsd(activity.usage.estimatedCostUsd)}${savings}`);
+  }
 
   lines.push(chalk.dim('------------------------------------'));
 
