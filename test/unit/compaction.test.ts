@@ -124,4 +124,86 @@ describe('Context Caching & Auto-Compaction Engine', () => {
     expect(agent.session.messages.length).toBeLessThan(initialCount);
     expect(agent.session.messages[0].content).toContain('[Working Context Memory');
   });
+
+  it('should extract builtin args.path in structured memory and never orphan tool messages', () => {
+    const history: ChatMessage[] = [
+      { role: 'user', content: 'Inspect files' },
+      {
+        role: 'assistant',
+        content: null,
+        tool_calls: [
+          {
+            id: 'call_a',
+            type: 'function',
+            function: { name: 'read_file', arguments: JSON.stringify({ path: 'src/app.ts' }) },
+          },
+        ],
+      },
+      { role: 'tool', tool_call_id: 'call_a', name: 'read_file', content: 'file content' },
+      { role: 'assistant', content: '- Read src/app.ts' },
+      { role: 'user', content: 'Edit file' },
+      {
+        role: 'assistant',
+        content: null,
+        tool_calls: [
+          {
+            id: 'call_b',
+            type: 'function',
+            function: { name: 'edit_file', arguments: JSON.stringify({ path: 'src/app.ts', oldText: 'a', newText: 'b' }) },
+          },
+        ],
+      },
+      { role: 'tool', tool_call_id: 'call_b', name: 'edit_file', content: 'edited ok' },
+      { role: 'assistant', content: 'Done editing.' },
+    ];
+
+    // recentWindow=2 would naively split right onto role:'tool' (index 6)
+    const compacted = compactDialogueHistory(history, 2, 1500);
+
+    // Ensure no orphaned tool message exists right after memoryMessage
+    expect(compacted.compactedMessages[0].role).toBe('assistant');
+    expect(compacted.compactedMessages[1].role).not.toBe('tool');
+
+    // Verify builtin args.path was captured in Working Context Memory
+    expect(compacted.compactedMessages[0].content).toContain('src/app.ts');
+  });
+
+  it('should keep message prefix immutable below compaction threshold for Prompt Cache hits', () => {
+    const model = getModelMetadata('deepseek-v4-flash', 'deepseek');
+    const contextManager = new ContextManager({
+      workingDirectory: '/workspace/test',
+      activeModel: model,
+      compactionConfig: {
+        enabled: true,
+        thresholdPercentage: 60,
+        recentWindowMessages: 2,
+        maxToolOutputChars: 100,
+      },
+    });
+
+    const bigToolOutput = 'Z'.repeat(500);
+    const turn1History: ChatMessage[] = [
+      { role: 'user', content: 'Turn 1' },
+      {
+        role: 'assistant',
+        content: null,
+        tool_calls: [{ id: 'c1', type: 'function', function: { name: 'read_file', arguments: '{"path":"a.ts"}' } }],
+      },
+      { role: 'tool', tool_call_id: 'c1', name: 'read_file', content: bigToolOutput },
+      { role: 'assistant', content: 'Answer 1' },
+    ];
+
+    const turn2History: ChatMessage[] = [
+      ...turn1History,
+      { role: 'user', content: 'Turn 2' },
+    ];
+
+    const prepared1 = contextManager.prepareMessages(turn1History);
+    const prepared2 = contextManager.prepareMessages(turn2History);
+
+    // Every prefix message from turn 1 must be byte-identical in turn 2
+    for (let i = 0; i < prepared1.length; i++) {
+      expect(prepared2[i]).toEqual(prepared1[i]);
+    }
+  });
 });

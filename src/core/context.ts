@@ -5,8 +5,8 @@ import { ModelMetadata, CompactionConfig } from '../config/types.js';
 import { SkillManager } from '../skills/manager.js';
 import { GLOBAL_INSTRUCTIONS_PATH } from '../config/defaults.js';
 import {
-  foldToolOutputs,
   compactDialogueHistory,
+  sanitizeMessageSequence,
   CompactionResult,
 } from './context/compressor.js';
 
@@ -216,10 +216,34 @@ export class ContextManager {
   }
 
   /**
-   * Prepare optimized message payload with micro-folding and auto-compaction
+   * Determine whether dialogue history has crossed the auto-compaction threshold.
+   */
+  shouldAutoCompact(history: ChatMessage[]): boolean {
+    const compaction = this.options.compactionConfig;
+    if (compaction && compaction.enabled === false) {
+      return false;
+    }
+
+    const recentWindow = compaction?.recentWindowMessages ?? 10;
+    if (history.length <= recentWindow) {
+      return false;
+    }
+
+    const thresholdPct = compaction?.thresholdPercentage ?? 60;
+    const is1M = this.options.activeModel.is1MContext;
+    const currentTokens = history.reduce((acc, m) => acc + estimateTokenCount(m.content || ''), 0);
+    const totalBudget = this.options.activeModel.contextWindow || 200000;
+    const usagePct = totalBudget > 0 ? (currentTokens / totalBudget) * 100 : 0;
+
+    return usagePct >= thresholdPct || (!is1M && history.length > 30);
+  }
+
+  /**
+   * Prepare cache-friendly message payload.
+   * Keeps historical prefix strictly immutable below the compaction threshold so
+   * server-side Prompt Cache / KV Cache hits remain maximized across turns.
    */
   prepareMessages(history: ChatMessage[]): ChatMessage[] {
-    const is1M = this.options.activeModel.is1MContext;
     const systemPrompt = this.buildSystemPrompt();
 
     const systemMessage: ChatMessage = {
@@ -227,47 +251,12 @@ export class ContextManager {
       content: systemPrompt,
     };
 
-    const compaction = this.options.compactionConfig;
-    const maxToolChars = compaction?.maxToolOutputChars ?? 1500;
-    const recentWindow = compaction?.recentWindowMessages ?? 10;
-    const thresholdPct = compaction?.thresholdPercentage ?? 60;
-
-    // Apply micro tool output folding to older messages
-    const { messages: foldedHistory } = foldToolOutputs(history, maxToolChars, recentWindow);
-
-    // Sanitize messages so assistant messages always have valid content or tool_calls
-    const sanitizeHistory = (msgs: ChatMessage[]): ChatMessage[] => {
-      return msgs.map((m) => {
-        if (m.role === 'assistant') {
-          const hasTools = m.tool_calls && m.tool_calls.length > 0;
-          if (!m.content && !hasTools) {
-            return {
-              ...m,
-              content: m.reasoning_content ? '[Interrupted]' : '[No response]',
-            };
-          }
-        }
-        return m;
-      });
-    };
-
-    // If compaction is disabled, return folded messages
-    if (compaction && compaction.enabled === false) {
-      return [systemMessage, ...sanitizeHistory(foldedHistory)];
+    if (this.shouldAutoCompact(history)) {
+      const compacted = this.compactHistory(history);
+      return [systemMessage, ...sanitizeMessageSequence(compacted.compactedMessages)];
     }
 
-    // Estimate current token usage of the session
-    const currentTokens = foldedHistory.reduce((acc, m) => acc + estimateTokenCount(m.content || ''), 0);
-    const totalBudget = this.options.activeModel.contextWindow || 200000;
-    const usagePct = totalBudget > 0 ? (currentTokens / totalBudget) * 100 : 0;
-
-    // If usage exceeds threshold or message count is very high (> 40), trigger auto-compaction
-    if (usagePct >= thresholdPct || (!is1M && foldedHistory.length > 30)) {
-      const compacted = compactDialogueHistory(foldedHistory, recentWindow, maxToolChars);
-      return [systemMessage, ...sanitizeHistory(compacted.compactedMessages)];
-    }
-
-    return [systemMessage, ...sanitizeHistory(foldedHistory)];
+    return [systemMessage, ...sanitizeMessageSequence(history)];
   }
 }
 

@@ -140,6 +140,10 @@ export class SessionInstance {
       let finalAssistantReply = '';
       let currentContent = '';
       let currentReasoning = '';
+      let lastToolBatchSig = '';
+      let consecutiveRepeatCount = 0;
+      const toolBatchCounts = new Map<string, number>();
+      let needsWrapUpReason: string | null = null;
 
       try {
         while (currentStep < this.maxSteps) {
@@ -149,7 +153,15 @@ export class SessionInstance {
 
           currentStep++;
 
-          // 2. Prepare context with sliding window / system prompt
+          // 2. Checkpoint auto-compaction (keeps Prompt Cache prefix stable between checkpoints)
+          if (this.contextManager.shouldAutoCompact(this.sessionManager.messages)) {
+            const compacted = this.contextManager.compactHistory(this.sessionManager.messages);
+            if (compacted.summarizedMessagesCount > 0 || compacted.foldedToolOutputsCount > 0) {
+              this.sessionManager.messages = compacted.compactedMessages;
+            }
+          }
+
+          // Prepare context with immutable prefix & system prompt
           const messages = this.contextManager.prepareMessages(this.sessionManager.messages);
 
           // 3. Get tools allowed for current security mode
@@ -214,7 +226,39 @@ export class SessionInstance {
             break;
           }
 
-          // 7. Execute all tool calls
+          // 6.5 Adaptive repetitive loop detection
+          const batchSig = currentToolCalls
+            .map((tc) => `${tc.function.name}:${(tc.function.arguments || '').trim()}`)
+            .join('|');
+          if (batchSig === lastToolBatchSig) {
+            consecutiveRepeatCount++;
+          } else {
+            lastToolBatchSig = batchSig;
+            consecutiveRepeatCount = 1;
+          }
+          const totalSigCount = (toolBatchCounts.get(batchSig) || 0) + 1;
+          toolBatchCounts.set(batchSig, totalSigCount);
+
+          const isHardLoop = consecutiveRepeatCount >= 4 || totalSigCount >= 5;
+          const isSoftLoopWarning = !isHardLoop && (consecutiveRepeatCount === 3 || totalSigCount === 4);
+
+          if (isHardLoop) {
+            // Record synthetic tool responses so tool_call/tool pairs remain valid before wrap-up
+            for (const tc of currentToolCalls) {
+              this.sessionManager.addMessage({
+                role: 'tool',
+                name: tc.function.name,
+                tool_call_id: tc.id,
+                content:
+                  '[Loop Guard] Repeated identical tool call blocked. Stop calling tools and summarize what you found and what is blocking progress.',
+              });
+            }
+            needsWrapUpReason =
+              'Loop guard triggered due to repeated identical tool calls. Provide a concise summary of progress and any blockers without calling tools.';
+            break;
+          }
+
+          // 7. Execute all tool calls (concurrently when all tools in the batch are read-only/safe)
           const executionContext: ToolExecutionContext = {
             workingDirectory: this.workingDirectory,
             securityMode: this.securityMode,
@@ -233,20 +277,46 @@ export class SessionInstance {
             },
           };
 
-          for (const tc of currentToolCalls) {
-            if (signal.aborted) {
-              throw new Error('Task was cancelled');
-            }
+          const canRunInParallel =
+            currentToolCalls.length > 1 &&
+            currentToolCalls.every((tc) => {
+              const registered = this.dispatcher.registry.getTool(tc.function.name);
+              return registered?.securityLevel === 'safe';
+            });
 
+          const dispatchResults = canRunInParallel
+            ? await Promise.all(
+                currentToolCalls.map((tc) => {
+                  this.currentAction = `calling ${tc.function.name}`;
+                  return this.dispatcher.dispatch(
+                    tc.function.name,
+                    tc.function.arguments,
+                    executionContext
+                  );
+                })
+              )
+            : await (async () => {
+                const sequential = [];
+                for (const tc of currentToolCalls) {
+                  if (signal.aborted) {
+                    throw new Error('Task was cancelled');
+                  }
+                  this.currentAction = `calling ${tc.function.name}`;
+                  sequential.push(
+                    await this.dispatcher.dispatch(
+                      tc.function.name,
+                      tc.function.arguments,
+                      executionContext
+                    )
+                  );
+                }
+                return sequential;
+              })();
+
+          for (let i = 0; i < currentToolCalls.length; i++) {
+            const tc = currentToolCalls[i];
+            const dispatchResult = dispatchResults[i];
             const toolName = tc.function.name;
-            const toolArgs = tc.function.arguments;
-
-            this.currentAction = `calling ${toolName}`;
-            const dispatchResult = await this.dispatcher.dispatch(
-              toolName,
-              toolArgs,
-              executionContext
-            );
 
             this.tracker.recordToolCall(
               toolName,
@@ -261,15 +331,81 @@ export class SessionInstance {
               dispatchResult.result.success
             );
 
+            let toolOutput = dispatchResult.result.output;
+            if (isSoftLoopWarning && i === currentToolCalls.length - 1) {
+              toolOutput +=
+                '\n\n[Loop Guard Warning] You have repeated this exact tool call multiple times. Change your approach or provide your final answer.';
+            }
+
             // Record tool output in session
             const toolMsg: ChatMessage = {
               role: 'tool',
               name: toolName,
               tool_call_id: tc.id,
-              content: dispatchResult.result.output,
+              content: toolOutput,
             };
             this.sessionManager.addMessage(toolMsg);
             this.updatedAt = Date.now();
+          }
+
+          if (currentStep >= this.maxSteps) {
+            needsWrapUpReason = `Reached the maximum step limit (${this.maxSteps}). Summarize what has been accomplished and what remains without calling additional tools.`;
+          }
+        }
+
+        // 8. Graceful tool-less wrap-up if loop hit maxSteps or hard loop guard
+        if (needsWrapUpReason && !signal.aborted) {
+          const wrapUpMessages: ChatMessage[] = [
+            ...this.contextManager.prepareMessages(this.sessionManager.messages),
+            {
+              role: 'user',
+              content: `[System Notice] ${needsWrapUpReason}`,
+            },
+          ];
+
+          currentContent = '';
+          currentReasoning = '';
+
+          const wrapUpStream = this.llmClient.chatStream(wrapUpMessages, {
+            model: this.activeModel.id,
+            tools: undefined,
+            thinkingEffort: this.thinkingEffort,
+            signal,
+          });
+
+          for await (const event of wrapUpStream) {
+            if (signal.aborted) {
+              throw new Error('Task was cancelled');
+            }
+            if (event.type === 'reasoning') {
+              currentReasoning += event.delta;
+              callbacks.onReasoningChunk?.(event.delta);
+            } else if (event.type === 'text') {
+              currentContent += event.delta;
+              callbacks.onTextChunk?.(event.delta);
+            } else if (event.type === 'done') {
+              currentContent = event.fullContent;
+              currentReasoning = event.fullReasoning || '';
+              if (event.usage) {
+                hasTurnUsage = true;
+                turnPromptTokens += event.usage.promptTokens;
+                turnCompletionTokens += event.usage.completionTokens;
+                turnCachedTokens += event.usage.cachedTokens;
+                if (event.usage.reasoningTokens) {
+                  turnReasoningTokens += event.usage.reasoningTokens;
+                }
+              }
+            }
+          }
+
+          if (currentContent || currentReasoning) {
+            this.sessionManager.addMessage({
+              role: 'assistant',
+              content: currentContent || '[Max steps reached]',
+              reasoning_content: currentReasoning || undefined,
+            });
+            this.updatedAt = Date.now();
+            finalAssistantReply = currentContent;
           }
         }
 
