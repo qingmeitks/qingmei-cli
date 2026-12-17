@@ -25,6 +25,7 @@ import {
   getQingmeiHome,
 } from './defaults.js';
 import { parseModelMetadataFromId } from '../core/llm/client.js';
+import { atomicWriteFileSync } from '../core/utils/atomic_write.js';
 
 
 export function ensureQingmeiEnvironment(): void {
@@ -45,8 +46,7 @@ export function ensureQingmeiEnvironment(): void {
 
   // 2. Initialize default config.json with all preset providers and models if missing
   if (!fs.existsSync(configPath)) {
-    fs.writeFileSync(configPath, JSON.stringify(DEFAULT_PRESET_CONFIG, null, 2), {
-      encoding: 'utf-8',
+    atomicWriteFileSync(configPath, JSON.stringify(DEFAULT_PRESET_CONFIG, null, 2), {
       mode: 0o600,
     });
   }
@@ -224,17 +224,9 @@ export function saveConfig(updates: Partial<QingmeiConfig>): QingmeiConfig {
   };
 
   const configPath = getConfigPath();
-  fs.writeFileSync(configPath, JSON.stringify(merged, null, 2), {
-    encoding: 'utf-8',
+  atomicWriteFileSync(configPath, JSON.stringify(merged, null, 2), {
     mode: 0o600,
   });
-  try {
-    if (process.platform !== 'win32') {
-      fs.chmodSync(configPath, 0o600);
-    }
-  } catch {
-    // Ignore chmod failures on filesystems that do not support POSIX permissions
-  }
   return loadConfig();
 }
 

@@ -118,12 +118,15 @@ describe('Session Persistence & Archival Storage Engine', () => {
       ],
     };
 
-    // Default export to ~/.qingmei/export/
+    // Default export to ~/.qingmei/export/ (exact directory match & zero-emoji format)
     const defaultOut = exportSessionToMarkdown(snapshot);
-    expect(defaultOut.startsWith(EXPORT_DIR)).toBe(true);
+    expect(path.dirname(defaultOut)).toBe(EXPORT_DIR);
     expect(fs.existsSync(defaultOut)).toBe(true);
     const defaultContent = fs.readFileSync(defaultOut, 'utf-8');
     expect(defaultContent).toContain('# Qingmei AI Session Export');
+    expect(defaultContent).toContain('### User');
+    expect(defaultContent).toContain('### Qingmei Agent');
+    expect(defaultContent).not.toMatch(/[👤🤖🔧]/);
     expect(defaultContent).toContain('Refactor logging module');
 
     // Custom path export

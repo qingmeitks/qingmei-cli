@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { ToolRegistry } from '../../src/tools/registry.js';
+import { ToolDispatcher } from '../../src/core/dispatcher.js';
+import { AgentTool } from '../../src/tools/types.js';
 import {
   readFileTool,
   writeFileTool,
@@ -210,5 +212,42 @@ describe('Builtin Tools & ToolRegistry', () => {
     expect(res.success).toBe(false);
     expect(res.error).toBe('ABORTED');
     expect(elapsed).toBeLessThan(2500);
+  });
+
+  it('should serialize concurrent mutating tool calls targeting the same file in ToolDispatcher', async () => {
+    const events: string[] = [];
+    const slowWriter: AgentTool = {
+      name: 'slow_write',
+      description: 'Slow mutating file tool',
+      parameters: { type: 'object', properties: { path: { type: 'string' }, tag: { type: 'string' } } },
+      source: 'builtin',
+      securityLevel: 'mutating',
+      execute: async (args) => {
+        events.push(`start:${args.tag}`);
+        await new Promise((r) => setTimeout(r, 50));
+        events.push(`end:${args.tag}`);
+        return { success: true, output: `wrote ${args.tag}` };
+      },
+    };
+
+    const registry = new ToolRegistry(false);
+    registry.register(slowWriter);
+    const dispatcher = new ToolDispatcher(registry);
+    const ctx = { workingDirectory: tmpDir, securityMode: 'auto' as const };
+
+    // Two concurrent mutations to the SAME file must serialize
+    await Promise.all([
+      dispatcher.dispatch('slow_write', { path: 'shared.txt', tag: 'A' }, ctx),
+      dispatcher.dispatch('slow_write', { path: 'shared.txt', tag: 'B' }, ctx),
+    ]);
+    expect(events).toEqual(['start:A', 'end:A', 'start:B', 'end:B']);
+
+    // Two concurrent mutations to DIFFERENT files run in parallel
+    events.length = 0;
+    await Promise.all([
+      dispatcher.dispatch('slow_write', { path: 'file1.txt', tag: 'X' }, ctx),
+      dispatcher.dispatch('slow_write', { path: 'file2.txt', tag: 'Y' }, ctx),
+    ]);
+    expect(events.slice(0, 2)).toEqual(['start:X', 'start:Y']);
   });
 });

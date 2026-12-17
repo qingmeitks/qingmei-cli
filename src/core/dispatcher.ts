@@ -1,6 +1,8 @@
+import path from 'path';
 import { ToolRegistry } from '../tools/registry.js';
 import { ToolExecutionContext, ToolExecutionResult } from '../tools/types.js';
 import { SecurityGuard } from './security.js';
+import { resolveCanonicalPath } from './security/trust.js';
 
 export interface DispatchResult {
   toolName: string;
@@ -12,10 +14,50 @@ export interface DispatchResult {
 export class ToolDispatcher {
   public registry: ToolRegistry;
   public security: SecurityGuard;
+  private fileMutationLocks: Map<string, Promise<void>> = new Map();
 
   constructor(registry?: ToolRegistry, security?: SecurityGuard) {
     this.registry = registry || new ToolRegistry();
     this.security = security || new SecurityGuard();
+  }
+
+  /**
+   * Serialize mutating operations targeting the exact same canonical file path
+   * so concurrent sessions in MultiSessionPool cannot interleave writes/edits.
+   */
+  private async withFileLock<T>(lockKey: string, fn: () => Promise<T>): Promise<T> {
+    const previous = this.fileMutationLocks.get(lockKey) ?? Promise.resolve();
+    let release!: () => void;
+    const current = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+
+    const tail = previous.then(() => current);
+    this.fileMutationLocks.set(lockKey, tail);
+
+    await previous;
+    try {
+      return await fn();
+    } finally {
+      release();
+      if (this.fileMutationLocks.get(lockKey) === tail) {
+        this.fileMutationLocks.delete(lockKey);
+      }
+    }
+  }
+
+  private resolveMutationLockKey(
+    securityLevel: string,
+    args: Record<string, any>,
+    workingDirectory: string
+  ): string | null {
+    if (securityLevel !== 'mutating') return null;
+    const rawPath = args.path || args.filePath || args.file_path || args.targetPath;
+    if (typeof rawPath !== 'string' || !rawPath.trim()) return null;
+    const abs = path.isAbsolute(rawPath)
+      ? path.resolve(rawPath)
+      : path.resolve(workingDirectory, rawPath);
+    return resolveCanonicalPath(abs);
   }
 
   async dispatch(
@@ -75,26 +117,31 @@ export class ToolDispatcher {
       };
     }
 
-    // 4. Execute tool
-    try {
-      const result = await tool.execute(args, context);
-      return {
-        toolName,
-        args,
-        result,
-        durationMs: Date.now() - startTime,
-      };
-    } catch (err: any) {
-      return {
-        toolName,
-        args,
-        result: {
-          success: false,
-          output: `Tool execution threw an exception: ${err.message || String(err)}`,
-          error: String(err),
-        },
-        durationMs: Date.now() - startTime,
-      };
-    }
+    // 4. Execute tool (serialized per target file path for mutating tools)
+    const lockKey = this.resolveMutationLockKey(tool.securityLevel, args, context.workingDirectory);
+    const runTool = async (): Promise<DispatchResult> => {
+      try {
+        const result = await tool.execute(args, context);
+        return {
+          toolName,
+          args,
+          result,
+          durationMs: Date.now() - startTime,
+        };
+      } catch (err: any) {
+        return {
+          toolName,
+          args,
+          result: {
+            success: false,
+            output: `Tool execution threw an exception: ${err.message || String(err)}`,
+            error: String(err),
+          },
+          durationMs: Date.now() - startTime,
+        };
+      }
+    };
+
+    return lockKey ? this.withFileLock(lockKey, runTool) : runTool();
   }
 }
