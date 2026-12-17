@@ -190,6 +190,66 @@ describe('TuiPrompt & Slash Command Suggestions', () => {
       (tuiPrompt as any).scrollOffset = 0;
     }
   });
+
+  it('should render select, multiselect, confirm, and text modals via modular modals renderer', async () => {
+    const { renderModalOverlay } = await import('../../src/cli/ui/modals.js');
+    const { stripAnsi } = await import('../../src/cli/ui/layout.js');
+
+    const selectLines = renderModalOverlay(
+      {
+        type: 'select',
+        title: 'Choose Mode',
+        options: [
+          { value: 'interactive', label: 'Interactive', hint: 'Default' },
+          { value: 'auto', label: 'Auto' },
+        ],
+        selectedIndex: 0,
+      },
+      80
+    );
+    expect(stripAnsi(selectLines.join('\n'))).toContain('Choose Mode');
+    expect(stripAnsi(selectLines.join('\n'))).toContain('> Interactive');
+
+    const multiLines = renderModalOverlay(
+      {
+        type: 'multiselect',
+        title: 'Pick Items',
+        options: [
+          { value: 'a', label: 'Item A' },
+          { value: 'b', label: 'Item B' },
+        ],
+        selectedIndex: 1,
+        selectedValues: new Set(['a']),
+      },
+      80
+    );
+    expect(stripAnsi(multiLines.join('\n'))).toContain('[x] Item A');
+    expect(stripAnsi(multiLines.join('\n'))).toContain('(1/2 selected)');
+
+    const confirmLines = renderModalOverlay(
+      {
+        type: 'confirm',
+        title: 'Confirm Action',
+        message: 'Proceed with edit?',
+        selectedIndex: 0,
+      },
+      80
+    );
+    expect(stripAnsi(confirmLines.join('\n'))).toContain('Proceed with edit?');
+    expect(stripAnsi(confirmLines.join('\n'))).toContain('[ Yes ]');
+
+    const textLines = renderModalOverlay(
+      {
+        type: 'text',
+        title: 'API Key',
+        isPassword: true,
+        buffer: 'secret',
+        cursorIndex: 6,
+      },
+      80
+    );
+    expect(stripAnsi(textLines.join('\n'))).toContain('••••••');
+  });
 });
 
 
