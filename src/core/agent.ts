@@ -150,6 +150,17 @@ export class QingmeiAgent {
     return result;
   }
 
+  async compactSessionSmart(signal?: AbortSignal): Promise<CompactionResult> {
+    const result = await this.contextManager.compactHistorySmart(
+      this.session.messages,
+      this.llmClient,
+      signal
+    );
+    this.session.messages = result.compactedMessages;
+    this.saveActiveSession();
+    return result;
+  }
+
   saveActiveSession(name?: string): SessionSnapshot {
     return this.pool.saveActiveSession(name);
   }

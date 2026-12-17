@@ -6,9 +6,11 @@ import { SkillManager } from '../skills/manager.js';
 import { GLOBAL_INSTRUCTIONS_PATH } from '../config/defaults.js';
 import {
   compactDialogueHistory,
+  compactDialogueHistoryWithLLM,
   sanitizeMessageSequence,
   CompactionResult,
 } from './context/compressor.js';
+import type { LLMClient } from './llm/client.js';
 
 export interface ContextOptions {
   workingDirectory: string;
@@ -207,12 +209,30 @@ export class ContextManager {
   }
 
   /**
-   * Run explicit manual or auto compaction on dialogue history
+   * Run explicit manual or auto heuristic compaction on dialogue history
    */
   compactHistory(history: ChatMessage[]): CompactionResult {
     const recentWindow = this.options.compactionConfig?.recentWindowMessages ?? 10;
     const maxToolChars = this.options.compactionConfig?.maxToolOutputChars ?? 1500;
     return compactDialogueHistory(history, recentWindow, maxToolChars);
+  }
+
+  /**
+   * Run LLM-driven semantic compaction with automatic fallback to heuristic extraction
+   */
+  async compactHistorySmart(
+    history: ChatMessage[],
+    llmClient: Pick<LLMClient, 'chat'>,
+    signal?: AbortSignal
+  ): Promise<CompactionResult> {
+    const recentWindow = this.options.compactionConfig?.recentWindowMessages ?? 10;
+    const maxToolChars = this.options.compactionConfig?.maxToolOutputChars ?? 1500;
+    return compactDialogueHistoryWithLLM(history, llmClient, {
+      model: this.options.activeModel.id,
+      recentWindow,
+      maxToolOutputChars: maxToolChars,
+      signal,
+    });
   }
 
   /**

@@ -569,7 +569,13 @@ export async function handleSlashCommand(
     }
 
     case 'compact': {
-      const result = agent.compactSession();
+      tuiPrompt.startSpinner('Compacting context memory...');
+      let result;
+      try {
+        result = await agent.compactSessionSmart();
+      } finally {
+        tuiPrompt.stopSpinner();
+      }
       const currentUsage = agent.getContextUsage();
       tuiPrompt.updateState(
         agent.securityMode,
@@ -579,9 +585,10 @@ export async function handleSlashCommand(
         currentUsage.display
       );
       if (result.summarizedMessagesCount > 0 || result.foldedToolOutputsCount > 0) {
+        const modeTag = result.mode === 'llm' ? 'Smart LLM' : 'Heuristic fallback';
         tuiPrompt.addHistory(
           chalk.green(
-            `Context compacted: saved ~${result.savedTokens} tokens (${result.summarizedMessagesCount} messages summarized, ${result.foldedToolOutputsCount} tool outputs folded).`
+            `Context compacted [${modeTag}]: saved ~${result.savedTokens} tokens (${result.summarizedMessagesCount} messages summarized, ${result.foldedToolOutputsCount} tool outputs folded).`
           )
         );
       } else {

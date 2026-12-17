@@ -3,6 +3,7 @@ import {
   foldToolOutputs,
   extractStructuredMemory,
   compactDialogueHistory,
+  compactDialogueHistoryWithLLM,
 } from '../../src/core/context/compressor.js';
 import { ContextManager } from '../../src/core/context.js';
 import { QingmeiAgent } from '../../src/core/agent.js';
@@ -205,5 +206,64 @@ describe('Context Caching & Auto-Compaction Engine', () => {
     for (let i = 0; i < prepared1.length; i++) {
       expect(prepared2[i]).toEqual(prepared1[i]);
     }
+  });
+
+  it('should synthesize semantic memory via LLM in compactDialogueHistoryWithLLM and gracefully fallback on error', async () => {
+    const history: ChatMessage[] = [];
+    for (let i = 1; i <= 10; i++) {
+      history.push({ role: 'user', content: `Implement module ${i} with strict validation ${'Y'.repeat(120)}` });
+      history.push({ role: 'assistant', content: `- Completed module ${i} with unit tests.` });
+    }
+
+    let capturedOptions: any;
+    const mockOkClient = {
+      async chat(_msgs: ChatMessage[], opts?: any) {
+        capturedOptions = opts;
+        return {
+          content: '### Goals & Constraints\n- Implement modules 1..10 with strict validation.\n\n### Files & Code Changes\n- Added tests for all modules.',
+        };
+      },
+    };
+
+    const smartResult = await compactDialogueHistoryWithLLM(history, mockOkClient, {
+      model: 'deepseek-flash',
+      recentWindow: 4,
+    });
+
+    expect(smartResult.mode).toBe('llm');
+    expect(smartResult.summarizedMessagesCount).toBe(16);
+    expect(smartResult.savedTokens).toBeGreaterThan(100);
+    expect(smartResult.compactedMessages[0].content).toContain('[Working Context Memory (Smart-Compacted)]');
+    expect(smartResult.compactedMessages[0].content).toContain('### Goals & Constraints');
+    expect(capturedOptions?.thinkingEffort).toBe('off');
+
+    // Graceful fallback to heuristic when LLM fails
+    const mockFailClient = {
+      async chat() {
+        throw new Error('503 Service Unavailable');
+      },
+    };
+
+    const fallbackResult = await compactDialogueHistoryWithLLM(history, mockFailClient, {
+      recentWindow: 4,
+    });
+
+    expect(fallbackResult.mode).toBe('heuristic');
+    expect(fallbackResult.summarizedMessagesCount).toBe(16);
+    expect(fallbackResult.compactedMessages[0].content).toContain('[Working Context Memory (Auto-Compacted)]');
+
+    // Skips LLM call entirely when history is within recentWindow
+    let calledShort = false;
+    const mockUnusedClient = {
+      async chat() {
+        calledShort = true;
+        return { content: 'unused' };
+      },
+    };
+    const shortResult = await compactDialogueHistoryWithLLM(history.slice(0, 4), mockUnusedClient, {
+      recentWindow: 6,
+    });
+    expect(calledShort).toBe(false);
+    expect(shortResult.summarizedMessagesCount).toBe(0);
   });
 });

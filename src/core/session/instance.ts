@@ -157,7 +157,11 @@ export class SessionInstance {
 
           // 2. Checkpoint auto-compaction (keeps Prompt Cache prefix stable between checkpoints)
           if (this.contextManager.shouldAutoCompact(this.sessionManager.messages)) {
-            const compacted = this.contextManager.compactHistory(this.sessionManager.messages);
+            const compacted = await this.contextManager.compactHistorySmart(
+              this.sessionManager.messages,
+              this.llmClient,
+              signal
+            );
             if (compacted.summarizedMessagesCount > 0 || compacted.foldedToolOutputsCount > 0) {
               this.sessionManager.messages = compacted.compactedMessages;
             }
