@@ -1,6 +1,20 @@
 import { execa } from 'execa';
 import { AgentTool } from '../types.js';
 
+const MAX_OUTPUT_BYTES = 30 * 1024;
+
+function truncateUtf8ByBytes(str: string, maxBytes: number): { text: string; truncated: boolean } {
+  const buf = Buffer.from(str, 'utf-8');
+  if (buf.length <= maxBytes) {
+    return { text: str, truncated: false };
+  }
+  const sliced = buf.subarray(0, maxBytes).toString('utf-8');
+  return {
+    text: sliced + '\n\n[... Output truncated due to size limit ...]',
+    truncated: true,
+  };
+}
+
 export const runCommandTool: AgentTool = {
   name: 'run_command',
   description: 'Execute a shell command in the current workspace directory. Returns stdout, stderr, and exit code.',
@@ -22,6 +36,15 @@ export const runCommandTool: AgentTool = {
   },
   execute: async (args, context) => {
     const timeout = args.timeoutMs || 60000;
+
+    if (context.signal?.aborted) {
+      return {
+        success: false,
+        output: 'Command cancelled before execution.',
+        error: 'ABORTED',
+      };
+    }
+
     try {
       const subprocess = execa({
         shell: true,
@@ -29,18 +52,39 @@ export const runCommandTool: AgentTool = {
         timeout,
         reject: false,
         all: true,
+        cancelSignal: context.signal,
       })`${args.command}`;
 
       const result = await subprocess;
-      let output = result.all || result.stdout || result.stderr || '(no output)';
 
-      // Output length truncation protection
-      const maxOutputBytes = 30 * 1024;
-      let truncated = false;
-      if (Buffer.byteLength(output, 'utf-8') > maxOutputBytes) {
-        output = output.slice(0, maxOutputBytes) + '\n\n[... Output truncated due to size limit ...]';
-        truncated = true;
+      if (result.isCanceled || context.signal?.aborted) {
+        return {
+          success: false,
+          output: 'Command was cancelled by user.',
+          error: 'ABORTED',
+          metadata: {
+            canceled: true,
+            durationMs: (result as any).durationMs,
+          },
+        };
       }
+
+      if (result.timedOut) {
+        const partial = result.all || result.stdout || result.stderr || '';
+        const { text } = truncateUtf8ByBytes(partial, MAX_OUTPUT_BYTES);
+        return {
+          success: false,
+          output: `Command timed out after ${timeout}ms.${text ? `\n\nPartial output:\n${text.trim()}` : ''}`,
+          error: 'TIMEOUT',
+          metadata: {
+            timedOut: true,
+            durationMs: (result as any).durationMs,
+          },
+        };
+      }
+
+      const rawOutput = result.all || result.stdout || result.stderr || '(no output)';
+      const { text: output, truncated } = truncateUtf8ByBytes(rawOutput, MAX_OUTPUT_BYTES);
 
       return {
         success: result.exitCode === 0,
@@ -53,6 +97,13 @@ export const runCommandTool: AgentTool = {
         },
       };
     } catch (err: any) {
+      if (err?.isCanceled || context.signal?.aborted) {
+        return {
+          success: false,
+          output: 'Command was cancelled by user.',
+          error: 'ABORTED',
+        };
+      }
       return {
         success: false,
         output: `Command failed: ${err.message}`,

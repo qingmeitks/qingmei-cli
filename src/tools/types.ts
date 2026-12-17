@@ -6,6 +6,7 @@ export interface ToolExecutionContext {
   workingDirectory: string;
   securityMode: 'interactive' | 'auto' | 'readonly' | 'chat';
   isWorkspaceTrusted?: boolean;
+  signal?: AbortSignal;
   confirmAction?: (description: string) => Promise<boolean>;
 }
 

@@ -219,6 +219,7 @@ export class SessionInstance {
             workingDirectory: this.workingDirectory,
             securityMode: this.securityMode,
             isWorkspaceTrusted: this.isWorkspaceTrusted,
+            signal,
             confirmAction: async (desc: string) => {
               this.setStatus('waiting_confirm', `confirming ${desc}`);
               callbacks.onStatusChange?.('waiting_confirm', desc);

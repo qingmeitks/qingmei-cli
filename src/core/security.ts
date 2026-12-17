@@ -87,10 +87,19 @@ export class SecurityGuard {
 
     // If confirmation callback is provided, prompt user
     if (context.confirmAction) {
-      const desc =
-        tool.name === 'run_command'
-          ? `Execute shell command: "${args.command}"`
-          : `Call mutating tool: ${tool.name} (${JSON.stringify(args)})`;
+      let desc: string;
+      if (tool.name === 'run_command') {
+        desc = `Execute shell command: "${args.command}"`;
+      } else if (tool.name === 'edit_file') {
+        const oldLines = typeof args.oldText === 'string' ? args.oldText.split('\n').length : 0;
+        const newLines = typeof args.newText === 'string' ? args.newText.split('\n').length : 0;
+        desc = `Edit file "${args.path}" (-${oldLines}/+${newLines} lines${args.replaceAll ? ', replaceAll' : ''})`;
+      } else if (tool.name === 'write_file') {
+        const bytes = typeof args.content === 'string' ? Buffer.byteLength(args.content, 'utf-8') : 0;
+        desc = `Write file "${args.path}" (${bytes} bytes)`;
+      } else {
+        desc = `Call mutating tool: ${tool.name} (${JSON.stringify(args)})`;
+      }
 
       const approved = await context.confirmAction(desc);
       if (approved) {
