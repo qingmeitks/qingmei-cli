@@ -1,5 +1,4 @@
 import { AgentTool, ToolExecutionContext } from '../tools/types.js';
-import { SecurityMode } from '../config/types.js';
 import { isPathContained } from './security/trust.js';
 
 export interface SecurityCheckResult {
@@ -7,8 +6,102 @@ export interface SecurityCheckResult {
   reason?: string;
 }
 
+export type ShellCommandRisk = 'normal' | 'high' | 'blocked';
+
+export interface ShellRiskAssessment {
+  risk: ShellCommandRisk;
+  reason?: string;
+}
+
+const BLOCKED_SHELL_PATTERNS: Array<{ pattern: RegExp; reason: string }> = [
+  {
+    pattern: /(^|[;&|]\s*)rm\s+-[a-zA-Z]*r[a-zA-Z]*f[a-zA-Z]*\s+(\/(\s|$|\*)|~(\s|$|\/)|\$HOME(\s|$|\/))/,
+    reason: 'Destructive recursive deletion targeting root or home directory is blocked.',
+  },
+  {
+    pattern: /(^|[;&|]\s*)rm\s+-[a-zA-Z]*f[a-zA-Z]*r[a-zA-Z]*\s+(\/(\s|$|\*)|~(\s|$|\/)|\$HOME(\s|$|\/))/,
+    reason: 'Destructive recursive deletion targeting root or home directory is blocked.',
+  },
+  {
+    pattern: /:\(\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;\s*:/,
+    reason: 'Fork bomb pattern detected and blocked.',
+  },
+  {
+    pattern: /(^|[;&|]\s*)(mkfs(\.[a-z0-9]+)?|fdisk|parted)\b/i,
+    reason: 'Disk formatting/partitioning command is blocked.',
+  },
+  {
+    pattern: /(^|[;&|]\s*)dd\b.*\bof=\/dev\/(sd|hd|nvme|disk)/i,
+    reason: 'Raw block device write via dd is blocked.',
+  },
+  {
+    pattern: />\s*\/dev\/(sd|hd|nvme|disk)/i,
+    reason: 'Direct redirection to raw block device is blocked.',
+  },
+];
+
+const HIGH_RISK_SHELL_PATTERNS: Array<{ pattern: RegExp; reason: string }> = [
+  {
+    pattern: /(^|[;&|]\s*)sudo\b/,
+    reason: 'Elevated privilege execution (sudo)',
+  },
+  {
+    pattern: /(curl|wget)\b.*\|\s*(sh|bash|zsh)\b/,
+    reason: 'Piping remote script directly into shell',
+  },
+  {
+    pattern: /(^|[;&|]\s*)git\s+push\b.*(--force|-f\b)/,
+    reason: 'Force pushing to git remote',
+  },
+  {
+    pattern: /(^|[;&|]\s*)git\s+reset\s+--hard\b/,
+    reason: 'Hard git reset (may discard uncommitted work)',
+  },
+  {
+    pattern: /(^|[;&|]\s*)rm\s+-[a-zA-Z]*(r[a-zA-Z]*f|f[a-zA-Z]*r)\b/,
+    reason: 'Recursive forced deletion (rm -rf)',
+  },
+  {
+    pattern: /(^|[;&|]\s*)chmod\s+(-R\s+)?777\b/,
+    reason: 'Setting world-writable permissions (chmod 777)',
+  },
+];
+
+export function assessShellCommandRisk(command: string): ShellRiskAssessment {
+  const normalized = command.trim();
+  if (!normalized) {
+    return { risk: 'normal' };
+  }
+
+  for (const rule of BLOCKED_SHELL_PATTERNS) {
+    if (rule.pattern.test(normalized)) {
+      return { risk: 'blocked', reason: rule.reason };
+    }
+  }
+
+  for (const rule of HIGH_RISK_SHELL_PATTERNS) {
+    if (rule.pattern.test(normalized)) {
+      return { risk: 'high', reason: rule.reason };
+    }
+  }
+
+  return { risk: 'normal' };
+}
+
+function extractCommandPrefix(command: string): string {
+  const trimmed = command.trim();
+  if (!trimmed) return '';
+  const parts = trimmed.split(/\s+/);
+  // Use first two tokens for subcommand CLIs like "npm test", "git status"
+  if (parts.length >= 2 && !parts[1].startsWith('-')) {
+    return `${parts[0]} ${parts[1]}`;
+  }
+  return parts[0];
+}
+
 export class SecurityGuard {
   private sessionApprovedTools: Set<string> = new Set();
+  private sessionApprovedCommandPrefixes: Set<string> = new Set();
 
   constructor() {}
 
@@ -23,8 +116,9 @@ export class SecurityGuard {
     const mode = context.securityMode;
     const isTrusted = context.isWorkspaceTrusted !== false;
 
-    // 0. Path Sandboxing Check
-    const pathArg = args.path || args.filePath || args.file_path || args.dirPath || args.targetPath;
+    // 0. Path Sandboxing Check (with canonical symlink resolution)
+    const pathArg =
+      args.path || args.filePath || args.file_path || args.dirPath || args.targetPath || args.cwd;
     if (typeof pathArg === 'string' && context.workingDirectory) {
       if (!isPathContained(pathArg, context.workingDirectory)) {
         if (tool.securityLevel !== 'safe') {
@@ -39,6 +133,18 @@ export class SecurityGuard {
             reason: `Security Alert: Accessing file outside untrusted workspace is blocked: "${pathArg}".`,
           };
         }
+      }
+    }
+
+    // 0.5 Catastrophic Shell Command Hard-Block (applies even in auto mode)
+    let shellRisk: ShellRiskAssessment = { risk: 'normal' };
+    if (tool.name === 'run_command' && typeof args.command === 'string') {
+      shellRisk = assessShellCommandRisk(args.command);
+      if (shellRisk.risk === 'blocked') {
+        return {
+          allowed: false,
+          reason: `Security Alert: ${shellRisk.reason}`,
+        };
       }
     }
 
@@ -69,7 +175,7 @@ export class SecurityGuard {
       return { allowed: true };
     }
 
-    // 4. Auto Mode: Everything allowed (in trusted workspace)
+    // 4. Auto Mode: Everything allowed (in trusted workspace, excluding hard-blocked commands)
     if (mode === 'auto') {
       return { allowed: true };
     }
@@ -80,8 +186,18 @@ export class SecurityGuard {
       return { allowed: true };
     }
 
-    // Check if user already permanently approved this tool for this session
-    if (this.sessionApprovedTools.has(tool.name)) {
+    // Check session approvals (never bypass confirmation for high-risk shell commands)
+    if (tool.name === 'run_command') {
+      const cmdStr = typeof args.command === 'string' ? args.command : '';
+      const prefix = extractCommandPrefix(cmdStr);
+      if (
+        shellRisk.risk === 'normal' &&
+        (this.sessionApprovedCommandPrefixes.has(prefix) ||
+          this.sessionApprovedTools.has('run_command'))
+      ) {
+        return { allowed: true };
+      }
+    } else if (this.sessionApprovedTools.has(tool.name)) {
       return { allowed: true };
     }
 
@@ -89,7 +205,8 @@ export class SecurityGuard {
     if (context.confirmAction) {
       let desc: string;
       if (tool.name === 'run_command') {
-        desc = `Execute shell command: "${args.command}"`;
+        const riskTag = shellRisk.risk === 'high' ? ` [HIGH RISK: ${shellRisk.reason}]` : '';
+        desc = `Execute shell command${riskTag}: "${args.command}"`;
       } else if (tool.name === 'edit_file') {
         const oldLines = typeof args.oldText === 'string' ? args.oldText.split('\n').length : 0;
         const newLines = typeof args.newText === 'string' ? args.newText.split('\n').length : 0;
@@ -114,12 +231,19 @@ export class SecurityGuard {
     return { allowed: true };
   }
 
-
   approveForSession(toolName: string): void {
     this.sessionApprovedTools.add(toolName);
   }
 
+  approveCommandPrefix(commandOrPrefix: string): void {
+    const prefix = extractCommandPrefix(commandOrPrefix);
+    if (prefix) {
+      this.sessionApprovedCommandPrefixes.add(prefix);
+    }
+  }
+
   clearSessionApprovals(): void {
     this.sessionApprovedTools.clear();
+    this.sessionApprovedCommandPrefixes.clear();
   }
 }

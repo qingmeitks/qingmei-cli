@@ -39,4 +39,30 @@ describe('MCP Adapter & Tool Conversion', () => {
     expect(agentTool.name).toBe('mcp__db__search_records');
     expect(agentTool.securityLevel).toBe('safe');
   });
+
+  it('should default unknown MCP tools to mutating and honor MCP annotations', () => {
+    const unknownTool = {
+      name: 'trigger_workflow',
+      description: 'Runs an external action',
+      inputSchema: { type: 'object', properties: {} },
+    };
+    const convertedUnknown = mcpToolToAgentTool('ops', unknownTool as any, dummyClient);
+    expect(convertedUnknown.securityLevel).toBe('mutating');
+
+    const annotatedReadOnly = {
+      name: 'opaque_op',
+      description: 'Opaque operation',
+      annotations: { readOnlyHint: true },
+      inputSchema: { type: 'object', properties: {} },
+    };
+    expect(mcpToolToAgentTool('ops', annotatedReadOnly as any, dummyClient).securityLevel).toBe('safe');
+
+    const annotatedDestructive = {
+      name: 'opaque_op_2',
+      description: 'Opaque operation',
+      annotations: { destructiveHint: true },
+      inputSchema: { type: 'object', properties: {} },
+    };
+    expect(mcpToolToAgentTool('ops', annotatedDestructive as any, dummyClient).securityLevel).toBe('dangerous');
+  });
 });

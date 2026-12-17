@@ -2,34 +2,55 @@ import { Tool as MCPTool } from '@modelcontextprotocol/sdk/types.js';
 import { AgentTool, ToolSecurityLevel } from '../tools/types.js';
 import { MCPClientInstance } from './client.js';
 
-function inferSecurityLevel(name: string, description?: string): ToolSecurityLevel {
-  const text = `${name} ${description || ''}`.toLowerCase();
+interface MCPToolAnnotations {
+  readOnlyHint?: boolean;
+  destructiveHint?: boolean;
+  idempotentHint?: boolean;
+  openWorldHint?: boolean;
+}
+
+export function inferMcpSecurityLevel(
+  name: string,
+  description?: string,
+  annotations?: MCPToolAnnotations
+): ToolSecurityLevel {
+  // 1. Honor explicit MCP tool annotations first
+  if (annotations?.destructiveHint === true) {
+    return 'dangerous';
+  }
+  if (annotations?.readOnlyHint === true) {
+    return 'safe';
+  }
+
+  const text = `${name} ${description || ''}`.toLowerCase().replace(/[_-]+/g, ' ');
+
+  // 2. Explicit dangerous operations
   if (
-    text.includes('exec') ||
-    text.includes('command') ||
-    text.includes('shell') ||
-    text.includes('bash') ||
-    text.includes('terminal') ||
-    text.includes('destroy') ||
-    text.includes('drop')
+    /\b(exec|execute|command|shell|bash|terminal|destroy|drop|eval|sudo|shutdown|reboot)\b/.test(text)
   ) {
     return 'dangerous';
   }
+
+  // 3. Explicit mutating operations
   if (
-    text.includes('write') ||
-    text.includes('create') ||
-    text.includes('update') ||
-    text.includes('delete') ||
-    text.includes('remove') ||
-    text.includes('edit') ||
-    text.includes('modify') ||
-    text.includes('insert') ||
-    text.includes('post') ||
-    text.includes('patch')
+    /\b(write|create|update|delete|remove|edit|modify|insert|post|patch|put|send|publish|deploy|commit|push|set|upsert|mutate|reset|clear)\b/.test(
+      text
+    )
   ) {
     return 'mutating';
   }
-  return 'safe';
+
+  // 4. Explicit read-only / query operations
+  if (
+    /\b(read|get|list|search|find|query|fetch|lookup|inspect|describe|show|view|check|status|info|count|readonly)\b/.test(
+      text
+    )
+  ) {
+    return 'safe';
+  }
+
+  // 5. Least-privilege default: unknown external MCP tools require confirmation
+  return 'mutating';
 }
 
 export function mcpToolToAgentTool(
@@ -38,7 +59,8 @@ export function mcpToolToAgentTool(
   client: MCPClientInstance
 ): AgentTool {
   const toolName = `mcp__${serverName}__${mcpTool.name}`;
-  const securityLevel = inferSecurityLevel(mcpTool.name, mcpTool.description);
+  const annotations = (mcpTool as any).annotations as MCPToolAnnotations | undefined;
+  const securityLevel = inferMcpSecurityLevel(mcpTool.name, mcpTool.description, annotations);
 
   return {
     name: toolName,
