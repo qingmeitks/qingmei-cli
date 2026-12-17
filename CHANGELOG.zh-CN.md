@@ -12,9 +12,16 @@
 
 ---
 
-## [Unreleased]
+## [0.1.5] - 2026-12-17
 
 ### 新增特性 (Added)
+- **交互式 Diff 预览确认弹窗与 `/undo` 文件变更回滚**：
+  - 新增 `src/core/diff.ts` 与 `src/core/undo.ts`：`[interactive]` 模式下执行 `edit_file`/`write_file` 前，弹出居中可滚动彩色 Diff 确认弹窗（`diff_confirm`，支持 `Up/Down`/`PageUp/PageDown` 滚动预览上下文行号与红删绿增内容）。
+  - 会话级独立变更栈 `FileChangeTracker` 记录每次文件修改，新增 `/undo`、`/undo <n>`、`/undo list` 一键回滚修改或删除新建文件。
+- **LLM 语义级智能上下文压缩 (Smart Compaction)**：
+  - 新增 `compactDialogueHistoryWithLLM`，在触发自动 Checkpoint 压缩或手动执行 `/compact` 时由模型低成本（关闭思考）提炼结构化工作记忆，异常时自动降级为规则抽取；`/compact` 新增动态 Spinner 与模式标注（`[Smart LLM]` / `[Heuristic fallback]`）。
+- **Token 费用估算与 Prompt Cache 省钱账单**：
+  - 新增 `src/core/stats/pricing.ts` 覆盖 10 大官方厂商参考费率表，按轮精确核算预估费用与缓存节省金额，并在单轮末尾指标、`/usage`、`/stats` 与退出总结卡片中展示。
 - **核心编码工具集扩展与加固**：
   - 新增 `edit_file`（精确增量替换、唯一匹配校验、`replaceAll`、CRLF 保留、紧凑 Diff 预览）、`grep_search`（字面量/正则、`glob` 过滤、`contextLines`、自动跳过 `node_modules`/`.git`/二进制文件）与 `find_files`（glob 与子串查找）。
   - 加固 `read_file`（二进制检测、5MB 单文件上限与 64KB 按行截断）、`list_dir`（补全 1~5 层递归 `maxDepth` 遍历）及 `run_command`（透传 `AbortSignal` 即时中断子进程、超时提示与 UTF-8 字节安全截断）。
@@ -38,7 +45,8 @@
   - 新增 `429`/`5xx`/网络抖动指数退避重试（支持 `AbortSignal`）与兼容端点参数自动降级（`stream_options`、`reasoning_effort`、`thinking_config`、`temperature`）。
   - 修正现代推理模型 `supportsTools` 元数据推断，修复 `chat()` 丢失 `toolCalls` 的问题。
 - **代码模块化与一致性**：
-  - 从 `src/cli/repl.ts` 抽离 `src/cli/commands/slash_router.ts` 与 `src/cli/ui/terminal.ts`；对齐默认导出目录为 `~/.qingmei/export/` 并移除导出 Markdown 中的 Emoji；同步 CLI 版本号至 `0.1.4`。
+  - 将 `src/cli/ui/prompt.ts`（原 1,587 行）模块化拆分为 `layout.ts`、`suggestions.ts`、`modals.ts`、`viewport_renderer.ts` 与协调器 `prompt.ts`（100% 向后兼容导出）。
+  - 从 `src/cli/repl.ts` 抽离 `src/cli/commands/slash_router.ts` 与 `src/cli/ui/terminal.ts`；对齐默认导出目录为 `~/.qingmei/export/` 并移除导出 Markdown 中的 Emoji；同步 CLI 版本号至 `0.1.5`。
 
 ---
 

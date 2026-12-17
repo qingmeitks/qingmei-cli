@@ -19,8 +19,11 @@
   - **Exit Guard**: Prompts a confirmation warning when exiting if background tasks are still running.
 - **Autonomous ReAct Reasoning Loop & Built-in Coding Toolset**:
   - 8 core built-in tools: `read_file` (line ranges, binary/size guards), `write_file`, `edit_file` (exact unique match, `replaceAll`, CRLF preservation, compact diff preview), `grep_search`, `find_files`, `list_dir` (recursive `maxDepth`), `run_command` (`AbortSignal` cancellation & byte-safe truncation), and `fetch_url` (SSRF-protected).
-  - Concurrent execution for read-only tool batches, adaptive repetitive loop guard, graceful `maxSteps` wrap-up, and Checkpoint compaction that keeps prefixes immutable for maximum Prompt Cache hit rates.
+  - Concurrent execution for read-only tool batches, adaptive repetitive loop guard, graceful `maxSteps` wrap-up, and **LLM-driven Smart Compaction** (with automatic heuristic fallback) that keeps prefixes immutable for maximum Prompt Cache hit rates.
   - Built-in `429`/`5xx` exponential backoff retries and automatic parameter degradation across OpenAI-compatible endpoints.
+- **Interactive Diff Preview Modal & `/undo` Rollback**:
+  - Preview colorized, scrollable diffs with line numbers and surrounding context before approving `edit_file` / `write_file` in `[interactive]` mode.
+  - Per-session file change stack supporting `/undo`, `/undo <n>`, and `/undo list` to revert edits or remove newly created files.
 - **Integrated Boxed TUI**:
   - Full-screen layout filling terminal width and height with comfortable outer padding; title at the top, input dock and status bar anchored at the bottom.
   - Adaptive dual-line status bar:
@@ -48,10 +51,10 @@
   - **Moonshot / Kimi**: Pre-configured with `kimi-k3.1-pro` (default), `kimi-k3.1-pro-highspeed`, and `kimi-k3` (1M context, tools + reasoning).
   - **MiniMax**: Pre-configured with `MiniMax-M4` (default) and `MiniMax-M4-Highspeed` (1M context, tools + reasoning).
   - **Hunyuan / Tencent HY**: Pre-configured with `hy4` (default) and `hy4-flash` (1M context, tools + reasoning).
-- **Prompt Cache Hit Rate & Token Usage Tracker**:
-  - Automatically captures server-side KV Cache / Prompt Cache metrics per request and outputs low-intrusion stats beneath replies (e.g. `[1.4s | in: 1,200 (cached: 1,000, 83.3%) | out: 300]`).
-  - Dedicated `/usage` (token billing and cache savings) and `/stats` (session diagnostics and tool execution matrix) commands.
-  - Redesigned exit summary card with cyan `QINGMEI` block wordmark and clean multi-line resource breakdown.
+- **Token Cost Estimation & Prompt Cache Savings**:
+  - Automatically captures server-side KV Cache / Prompt Cache metrics and computes real-time estimated cost across all 10 official providers (e.g. `[1.4s | in: 1,200 (cached: 1,000, 83.3%) | out: 300 | ~$0.0012]`).
+  - Dedicated `/usage` (token breakdown, estimated session cost, cache savings, and active model rates) and `/stats` (session diagnostics and tool execution matrix) commands.
+  - Redesigned exit summary card with cyan `QINGMEI` block wordmark and clean multi-line resource & cost breakdown.
 - **Model Context Protocol (MCP)**: Native support for MCP Tools, Resources, and Prompts over `stdio` process sandboxes and remote `sse` transports, with automatic namespace isolation (`mcp__<server>__<tool>`).
 - **Skill Extension Engine**: Standard `SKILL.md` parser and global skill registry in `~/.qingmei/skills/` with hot-pluggable injection.
 - **Layered Instruction Rules**:
@@ -119,8 +122,9 @@ Within the `qingmei` interactive prompt, type `/` to view suggestions with `Tab`
 | **`/mcp`** | Check connected MCP servers health and registered tool count | `/mcp` |
 | **`/trust [path]`** | Trust current workspace (enables mutating tools) | `/trust` |
 | **`/untrust [path]`** | Untrust workspace and switch to restricted read-only mode | `/untrust` |
-| **`/compact`** | Compact and optimize context memory | `/compact` |
-| **`/usage`** | Inspect Token consumption and server-side Prompt Cache hit rate | `/usage` |
+| **`/undo [n\|list]`** | Rollback recent file edits/writes in this session (`/undo list` supported) | `/undo 2` |
+| **`/compact`** | Run LLM-driven smart context compaction (with heuristic fallback) | `/compact` |
+| **`/usage`** | Inspect Token consumption, Prompt Cache hit rate, estimated cost & cache savings | `/usage` |
 | **`/stats`** | Show session activity diagnostics, turns, and tool metrics | `/stats` |
 | **`/clear`** | Clear screen viewport (retains session memory) | `/clear` |
 | **`/config`** | Show current configuration (`/config edit` to edit in editor) | `/config` |

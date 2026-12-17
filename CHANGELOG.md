@@ -13,9 +13,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [Unreleased]
+## [0.1.5] - 2026-12-17
 
 ### Added
+- **Interactive Diff Preview Modal & `/undo` File Rollback**:
+  - Added `src/core/diff.ts` and `src/core/undo.ts`: in `[interactive]` mode, `edit_file` and `write_file` open a centered scrollable `diff_confirm` modal (`Up/Down`/`PageUp/PageDown`) showing line numbers, surrounding context, and colorized additions/deletions before applying changes.
+  - Added per-session `FileChangeTracker` undo stack and `/undo`, `/undo <n>`, `/undo list` slash commands to restore modified files or remove newly created files.
+- **LLM-Driven Smart Compaction**:
+  - Added `compactDialogueHistoryWithLLM` for auto-checkpoint and `/compact` summarization (runs with `thinkingEffort: 'off'` and automatically falls back to heuristic extraction on error); upgraded `/compact` with a live spinner and `[Smart LLM]` / `[Heuristic fallback]` indicator.
+- **Token Cost Estimation & Prompt Cache Savings**:
+  - Added `src/core/stats/pricing.ts` covering all 10 official providers, accumulating per-turn estimated cost and cache savings across model switches and surfacing them in per-turn summaries, `/usage`, `/stats`, and the exit summary card.
 - **Expanded & Hardened Built-in Coding Toolset**:
   - Added `edit_file` (exact unique replacement, `replaceAll`, CRLF preservation, compact diff preview), `grep_search` (literal/regex, `glob` filter, `contextLines`, skips `node_modules`/`.git`/binary files), and `find_files` (glob & substring search).
   - Hardened `read_file` (binary detection, 5MB cap, 64KB line-boundary truncation), `list_dir` (recursive `maxDepth` 1-5), and `run_command` (`AbortSignal` subprocess cancellation, timeout reporting, UTF-8 byte-safe truncation).
@@ -39,7 +46,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Added exponential backoff retries for `429`/`5xx`/network errors (abortable via `AbortSignal`) and automatic parameter degradation (`stream_options`, `reasoning_effort`, `thinking_config`, `temperature`).
   - Fixed `supportsTools` inference for modern reasoning models and fixed `chat()` dropping `toolCalls`.
 - **Modularization & Consistency**:
-  - Extracted `src/cli/commands/slash_router.ts` and `src/cli/ui/terminal.ts` from `src/cli/repl.ts`; aligned default export path to `~/.qingmei/export/` with zero-emoji Markdown headings; synced CLI `--version` to `0.1.4`.
+  - Modularized `src/cli/ui/prompt.ts` (1,587 lines) into `layout.ts`, `suggestions.ts`, `modals.ts`, `viewport_renderer.ts`, and a slim coordinator `prompt.ts` (100% backward-compatible exports).
+  - Extracted `src/cli/commands/slash_router.ts` and `src/cli/ui/terminal.ts` from `src/cli/repl.ts`; aligned default export path to `~/.qingmei/export/` with zero-emoji Markdown headings; synced CLI `--version` to `0.1.5`.
 
 ---
 

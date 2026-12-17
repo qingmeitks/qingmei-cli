@@ -19,8 +19,11 @@
   - `/quit` 或 `/exit` 退出时具备**运行守卫 (Exit Guard)**：若有后台未完成任务将主动拦截并弹出提示。
 - **自主 ReAct 推理闭环与工程工具集**：
   - 内置 8 个核心编码工具：`read_file`（行切片/二进制与大文件保护）、`write_file`、`edit_file`（精确增量替换、唯一匹配校验、CRLF 保留与紧凑 Diff 预览）、`grep_search`、`find_files`、`list_dir`（递归深度遍历）、`run_command`（`AbortSignal` 即时中断与字节安全截断）及 `fetch_url`（SSRF 防护）。
-  - 单步多个只读工具自动并发执行，内置自适应死循环检测与 `maxSteps` 优雅收尾；采用面向 Prompt Cache 的 Checkpoint 压缩，低阈值下保持历史前缀严格不可变。
+  - 单步多个只读工具自动并发执行，内置自适应死循环检测与 `maxSteps` 优雅收尾；采用面向 Prompt Cache 的 **LLM 语义级智能压缩**（含规则降级兜底），低阈值下保持历史前缀严格不可变。
   - `LLMClient` 内置 `429`/`5xx` 指数退避重试与兼容端点参数自动降级。
+- **交互式 Diff 预览弹窗与 `/undo` 文件回滚**：
+  - `[interactive]` 模式下执行 `edit_file` / `write_file` 前，在居中可滚动弹窗内直接渲染彩色红删绿增 Diff 与上下文行号，审查无误后再落盘。
+  - 会话级独立文件变更栈，支持 `/undo`、`/undo <n>`、`/undo list` 一键还原被修改文件或删除新建文件。
 - **全包围一体式终端界面 (Integrated Boxed TUI)**：
   - 界面全屏铺满终端高与宽，外框外部保留舒适左右 Padding 留白；标题位于顶部，输入舱与状态栏锚定在底部。
   - 状态栏双层自适应架构：
@@ -48,10 +51,10 @@
   - **Moonshot / Kimi**：预设 `kimi-k3.1-pro`（默认）、`kimi-k3.1-pro-highspeed`、`kimi-k3`（1M 上下文、支持推理与工具）。
   - **MiniMax**：预设 `MiniMax-M4`（默认）、`MiniMax-M4-Highspeed`（1M 上下文、支持推理与工具）。
   - **Hunyuan / 腾讯混元 (HY)**：预设 `hy4`（默认）、`hy4-flash`（1M 上下文、支持推理与工具）。
-- **Token 消耗与 Prompt Cache 命中率统计**：
-  - 自动捕获各模型服务端 KV Cache / Prompt Cache 命中数据，单轮生成后输出低侵入式耗时与缓存指标（如 `[1.4s | in: 1,200 (cached: 1,000, 83.3%) | out: 300]`）。
-  - 专属 `/usage`（Token 账单与缓存节省分析）与 `/stats`（会话全景活动与工具执行诊断）命令。
-  - 优雅退出总结卡片：呈现青色 `QINGMEI` 点阵文字图标与整洁分行的资源消耗总结。
+- **Token 费用估算与 Prompt Cache 省钱账单**：
+  - 自动捕获各模型服务端 KV Cache / Prompt Cache 命中数据，并内置 10 大官方厂商定价表，单轮生成后输出低侵入式耗时、缓存与费用指标（如 `[1.4s | in: 1,200 (cached: 1,000, 83.3%) | out: 300 | ~$0.0012]`）。
+  - 专属 `/usage`（Token 明细、预估费用、缓存省钱金额与模型费率）与 `/stats`（会话全景活动与工具执行诊断）命令。
+  - 优雅退出总结卡片：呈现青色 `QINGMEI` 点阵文字图标与整洁分行的资源消耗及费用总结。
 - **Model Context Protocol (MCP) 深度集成**：原生支持基于 `stdio` 进程沙箱与 `sse` 远程端点的 MCP Tools、Resources 和 Prompts，自动隔离命名空间。
 - **Skill 技能扩展体系**：标准 `SKILL.md` 规范解析器，支持全局 `~/.qingmei/skills/` 技能仓库与热插拔注入。
 - **三层指令约束体系 (Layered Instructions)**：
@@ -119,8 +122,9 @@ npm link
 | **`/mcp`** | 查看已连接的 MCP 服务器健康状态与工具清单 | `/mcp` |
 | **`/trust [path]`** | 信任当前或指定工作区，解锁完整写/执行工具与自定义技能 | `/trust` |
 | **`/untrust [path]`** | 撤销工作区信任，立即进入受限只读保护模式 | `/untrust` |
-| **`/compact`** | 立即压缩与优化当前会话上下文（折叠长日志并提炼关键进展摘要） | `/compact` |
-| **`/usage`** | 查看当前会话的 Token 消耗明细与 Prompt Cache 缓存命中率 | `/usage` |
+| **`/undo [n\|list]`** | 回滚当前会话最近的文件编辑/写入变更（支持查看栈列表） | `/undo 2` |
+| **`/compact`** | 触发 LLM 语义级智能压缩（折叠长输出并提炼高密度工作记忆） | `/compact` |
+| **`/usage`** | 查看 Token 消耗明细、Prompt Cache 命中率、预估费用与缓存省钱账单 | `/usage` |
 | **`/stats`** | 查看会话全景活动诊断（时长、轮次、工具调用成功率与 Token 概览） | `/stats` |
 | **`/clear`** | 清空终端屏幕视口（保留当前会话上下文记忆） | `/clear` |
 | **`/config`** | 查看当前生效的全局配置（支持 `/config edit` 一键唤起系统编辑器） | `/config` |

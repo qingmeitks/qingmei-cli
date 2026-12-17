@@ -150,8 +150,12 @@ Unlike traditional CLI tools that lock the terminal while executing long-running
    - `Shift + Up` / `Shift + Down`: Exclusively scrolls dialogue history in the main viewport.
    - Indicator badge appears when scrolled: `▲ Scrolled back N lines [X-Y/Total] (Shift+Down to return)`.
    - `Up` / `Down` arrow keys remain dedicated to command history and auto-complete dropdown selection.
-4. **Terminal Resizing & Screen Cleansing**:
+4. **Terminal Resizing, Screen Cleansing & Modular TUI Architecture**:
    - Erases residual rows during resize via `\x1b[J` and triggers full redraws with `\x1b[2J\x1b[3J\x1b[H`.
+   - Decomposed into focused UI modules: `layout.ts` (ANSI/CJK width & wrapping), `suggestions.ts` (slash & `@mention` completion), `modals.ts` (`select`/`multiselect`/`confirm`/`diff_confirm`/`text` modals), and `viewport_renderer.ts` (full-screen frame composition), keeping `prompt.ts` focused on state coordination and single-stream input.
+5. **Interactive Diff Preview Modal & `/undo` File Rollback**:
+   - In `[interactive]` mode, `edit_file` and `write_file` open a centered scrollable `diff_confirm` modal displaying colorized additions/deletions with line numbers and surrounding context (`Up/Down`/`PageUp/PageDown` to scroll before approving or rejecting).
+   - Each session maintains an isolated `FileChangeTracker` stack (up to 50 mutations) supporting `/undo`, `/undo <n>`, and `/undo list` to restore modified files or remove newly created files.
 
 ### 3.3 Defense-in-Depth & Sandboxing
 
@@ -179,9 +183,9 @@ Unlike traditional CLI tools that lock the terminal while executing long-running
    - **Dynamic Skill Directives**: `SKILL.md` (activated on-demand).
 2. **Runtime Meta-Context Injection**:
    - Injects runtime provider, active model ID, context window limit, slash commands, and available model catalog directly into the System Prompt. Eliminates redundant codebase scans when querying CLI status.
-3. **Cache-Friendly Checkpoint Compaction & ReAct Hardening**:
+3. **Cache-Friendly Smart Checkpoint Compaction & ReAct Hardening**:
    - Keeps the dialogue prefix strictly immutable below the 60% compaction threshold to maximize server-side Prompt Cache / KV Cache hits.
-   - When the threshold is crossed, performs a persisted checkpoint compaction along safe tool-call boundaries (never orphaning `role: 'tool'` messages) and captures touched file paths (`args.path`, etc.) in structured memory.
+   - When the threshold is crossed or `/compact` is invoked, runs **LLM-driven Smart Compaction (`compactDialogueHistoryWithLLM`)** along safe tool-call boundaries (never orphaning `role: 'tool'` messages) with thinking disabled for low latency, automatically falling back to heuristic extraction if the LLM request fails.
    - **ReAct Loop Hardening**: Concurrent execution for batches of read-only (`safe`) tool calls with deterministic result ordering, adaptive repetitive loop detection (soft reflection warning + hard stop wrap-up), and graceful tool-less `maxSteps` wrap-up summaries.
 
 ### 3.5 Extensibility: MCP & Skill Protocols
@@ -202,14 +206,15 @@ Unlike traditional CLI tools that lock the terminal while executing long-running
 1. **Server-Side KV Cache / Prompt Cache Metrics**:
    - Enables `stream_options: { include_usage: true }` across streaming calls.
    - Normalizes cache hit tokens across providers (OpenAI `prompt_tokens_details.cached_tokens`, DeepSeek `prompt_cache_hit_tokens`, etc.).
-2. **Low-Intrusion Per-Turn Summaries**:
-   - `[1.4s | in: 1,200 (cached: 1,000, 83.3%) | out: 300]`
-   - `[2.8s | in: 1,820 (cached: 1,400, 76.9%) | out: 450 (reasoning: 320)]`
+2. **Low-Intrusion Per-Turn Summaries & Real-Time Cost Estimation**:
+   - Built-in pricing catalog across all 10 official providers (uncached input, cached input, output per 1M tokens) tracks per-turn cost and Prompt Cache savings accurately even when switching models mid-session.
+   - `[1.4s | in: 1,200 (cached: 1,000, 83.3%) | out: 300 | ~$0.0012]`
+   - `[2.8s | in: 1,820 (cached: 1,400, 76.9%) | out: 450 (reasoning: 320) | ~$0.0024]`
 3. **Analysis Commands**:
-   - **`/usage`**: Inspects billable token totals and KV Cache hit rate %.
-   - **`/stats`**: Full diagnostics including duration, turns, tool success/failure matrix, and token breakdown.
+   - **`/usage`**: Inspects billable token totals, KV Cache hit rate %, estimated session cost, cache savings, and active model rate.
+   - **`/stats`**: Full diagnostics including duration, turns, tool success/failure matrix, token breakdown, and estimated cost.
 4. **Redesigned Exit Summary**:
-   - Outputs the cyan block-letter `QINGMEI` logo, version tag, and multi-line stats (`Duration:`, `Turns:`, `Input:`, `Output:`, `Total:`). Silent on empty sessions.
+   - Outputs the cyan block-letter `QINGMEI` logo, version tag, and multi-line stats (`Duration:`, `Turns:`, `Input:`, `Output:`, `Total:`, `Est. Cost:` with cache savings). Silent on empty sessions.
 
 ### 3.7 Dynamic Configuration & Hot-Reloading
 

@@ -151,8 +151,12 @@
    - `Shift + Up` / `Shift + Down`：专职用于上下平滑浏览主视口历史对话；
    - 滚动离开底部时呈现浮动徽章：`▲ Scrolled back N lines [X-Y/Total] (Shift+Down to return)`；
    - `Up` / `Down`：严格专职用于输入舱历史命令回退与下拉自动补全选择，职责完全解耦。
-4. **终端尺寸缩放原子擦除**：
+4. **终端尺寸缩放原子擦除与模块化架构**：
    - 终端窗口调整大小时，底层捕获 `resize` 并通过 `\x1b[2J\x1b[3J\x1b[H` 彻底重置缓冲区，且在每帧末尾追加 `\x1b[J` 消除残余行，杜绝缩小时出现重影状态栏。
+   - TUI 引擎按职责拆分为 `layout.ts`（ANSI/CJK 宽度与折行）、`suggestions.ts`（斜杠与 `@mention` 补全）、`modals.ts`（`select`/`multiselect`/`confirm`/`diff_confirm`/`text` 模态框）与 `viewport_renderer.ts`（全屏帧合成），`prompt.ts` 专注协调与单流输入。
+5. **交互式 Diff 预览弹窗与 `/undo` 文件回滚**：
+   - 在 `[interactive]` 模式下触发 `edit_file` / `write_file` 时，自动生成带上下文行号的红删绿增 Diff 并在居中可滚动弹窗（`diff_confirm`）中预览，支持 `Up/Down`/`PageUp/PageDown` 滚动审查后再批准或拒绝。
+   - 每个会话独立维护 `FileChangeTracker` 变更栈（最多 50 步），支持 `/undo`、`/undo <n>`、`/undo list` 一键回滚修改或删除新建文件。
 
 ### 3.3 纵深防御与工作区沙箱机制
 
@@ -184,9 +188,9 @@
 2. **运行时元认知上下文注入 (Runtime Meta-Context)**：
    - 在 System Prompt 元数据区域显式注入：当前 Provider、活动模型名称、上下文窗口规格、可用斜杠命令及已配置可选模型列表；
    - 规约 Agent 在回答自身运行时与模型配置问题时，直接提取元认知数据，禁止盲目调用工具扫描工作区代码或执行 Shell 命令。
-3. **面向 Prompt Cache 的 Checkpoint 压缩与 ReAct 稳定性**：
+3. **面向 Prompt Cache 的智能 Checkpoint 压缩与 ReAct 稳定性**：
    - 具备 1M 超大上下文感知与自适应预算计算；低于阈值（默认 60%）时保持历史消息前缀**严格不可变**，最大化服务端 KV Cache 命中率；
-   - 达到阈值时触发一次性 Checkpoint 持久化压缩：按安全工具调用边界切分（绝不割裂 `assistant(tool_calls)` 与 `role: 'tool'` 配对），提取含 `args.path` 在内的结构化工作记忆；
+   - 达到阈值或执行 `/compact` 时触发 **LLM 语义级智能压缩 (`compactDialogueHistoryWithLLM`)**：沿安全工具调用边界切分（绝不割裂 `assistant(tool_calls)` 与 `role: 'tool'` 配对），关闭思考以低成本提炼目标、文件变更、关键决策与待办记忆，网络/接口异常时自动无感降级到规则抽取；
    - **ReAct 推理闭环加固**：单步多个只读 (`safe`) 工具调用自动并发执行并按原序回填；内置重复工具调用死循环检测（软警告反思 + 硬阻断收尾）以及 `maxSteps` 上限优雅收尾总结。
 
 ### 3.5 扩展生态：MCP 协议与 Skill 体系
@@ -211,17 +215,18 @@
    - 流式请求自动注入 `stream_options: { include_usage: true }`；
    - 统一解析各家 Provider 返回的缓存命中指标（包括 OpenAI `prompt_tokens_details.cached_tokens`、DeepSeek `prompt_cache_hit_tokens` 等）；
    - 零值安全保护，杜绝除以零造成的 `NaN`。
-2. **单轮低侵入极简纯文本输出**：
+2. **单轮低侵入极简纯文本输出与实时费用核算**：
+   - 内置 10 大官方厂商模型每百万 Token 单价表（未命中输入 / 缓存命中输入 / 输出），按轮精确累加实际费用与 Prompt Cache 节省金额；
    - 回复完成后，在末尾附带单行紧凑纯文本状态行：
-     - 命中缓存：`[1.4s | in: 1,200 (cached: 1,000, 83.3%) | out: 300]`
-     - 包含深度思考：`[2.8s | in: 1,820 (cached: 1,400, 76.9%) | out: 450 (reasoning: 320)]`
+     - 命中缓存：`[1.4s | in: 1,200 (cached: 1,000, 83.3%) | out: 300 | ~$0.0012]`
+     - 包含深度思考：`[2.8s | in: 1,820 (cached: 1,400, 76.9%) | out: 450 (reasoning: 320) | ~$0.0024]`
      - 未命中缓存：`[950ms | in: 400 | out: 120]`
 3. **交互分析命令**：
-   - **`/usage`**：展示当前会话详细 Token 结构、缓存命中利用率与节省统计；
-   - **`/stats`**：展示会话全景活动诊断，包含总耗时、对话轮次、工具调用成功率与 Token 消耗矩阵。
+   - **`/usage`**：展示当前会话详细 Token 结构、缓存命中率、预估会话费用、缓存省钱金额与当前模型费率参考；
+   - **`/stats`**：展示会话全景活动诊断，包含总耗时、对话轮次、工具调用成功率、Token 消耗矩阵与费用概览。
 4. **退出总结卡片 (Exit Summary UI)**：
    - 退出 CLI 时展示与顶部标题栏一致的青色 `QINGMEI` 点阵文字图标与高亮版本号；
-   - 结构化分行显示（`Duration:`, `Turns:`, `Input:`, `Output:`, `Total:`）；
+   - 结构化分行显示（`Duration:`, `Turns:`, `Input:`, `Output:`, `Total:`, `Est. Cost:` 含缓存节省金额）；
    - 维持纯文本设计，0 请求空会话自动保持静默，不污染终端。
 
 ### 3.7 动态配置与运行时热重载 (LLMClient & Key Fallback)

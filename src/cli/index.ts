@@ -18,7 +18,7 @@ export function createCli(): Command {
   program
     .name('qingmei')
     .description('A modern TypeScript Agent CLI with MCP and Skill integration')
-    .version('0.1.4')
+    .version('0.1.5')
     .option('-p, --prompt <text>', 'Run a single prompt in non-interactive headless mode')
     .option('--json', 'Output structured JSON result (headless mode)')
     .option('--mode <mode>', 'Security mode override (readonly, auto, chat, interactive)')
