@@ -79,9 +79,11 @@
 ┌───────────────────────────────────▼────────────────────────────────────┐
 │                       ToolDispatcher 工具分发引擎                       │
 │  ┌─────────────────────────┐  ┌────────────────┐  ┌─────────────────┐  │
-│  │ Built-in File/Shell 工具 │  │  MCP 扩展工具  │  │  Skill 自定义   │  │
-│  │ read/write/edit/exec... │  │ (stdio / sse)  │  │  (SKILL.md 规范)│  │
+│  │ Built-in 8 核心工具      │  │  MCP 扩展工具  │  │  Skill 自定义   │  │
+│  │ read/write/edit/grep/   │  │ (stdio / sse)  │  │  (SKILL.md 规范)│  │
+│  │ find/list/exec/fetch    │  │ 最小权限推断   │  │                 │  │
 │  └─────────────────────────┘  └────────────────┘  └─────────────────┘  │
+│  - 按真实路径隔离的并发写互斥锁 (Per-File Mutex) | 只读工具批次并发执行 │
 └───────────────────────────────────┬────────────────────────────────────┘
                                     │
 ┌───────────────────────────────────▼────────────────────────────────────┐
@@ -101,7 +103,7 @@
 │  │ GLM / 智谱 AI    │  │ Grok / xAI       │  │ Qwen / 通义千问      │  │
 │  │ GLM-5.x 系列     │  │ grok-4.x 系列    │  │ qwen-3.x 系列        │  │
 │  └──────────────────┘  └──────────────────┘  └──────────────────────┘  │
-│  - include_usage 自动注入 | 运行时密钥热重载 | 智能降级探测           │
+│  - include_usage 注入 | 指数退避重试 | 参数自动降级 | 运行时热重载      │
 └────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -114,9 +116,10 @@
 传统 Agent 终端通常为阻塞式单线程对话：当 Agent 执行耗时构建或长篇分析时，用户无法继续提问或并行处理其他问题。青袂构建了基于内存的多会话并发控制池：
 
 1. **平铺式存储与隔离架构**：
-   - 存储路径：`~/.qingmei/sessions/<ws-hash>/<sessionId>.json`。
+   - 存储路径：`~/.qingmei/sessions/<ws-hash>/<sessionId>.json`，采用**写临时文件 + 原子 `rename`** 持久化，防止异常退出损坏快照；
    - 每个 Workspace 对应多个 flat Sessions，不存在树状嵌套；
-   - 每个 `SessionInstance` 拥有独立的对话上下文历史、视口缓冲区、未提交草稿与独立的 `AbortController` 中断句柄。
+   - 每个 `SessionInstance` 拥有独立的对话上下文历史、视口缓冲区、未提交草稿与独立的 `AbortController` 中断句柄（透传至 `run_command`、`grep_search`、`fetch_url` 等底层工具）；
+   - 共享 `ToolDispatcher` 内置按规范真实路径隔离的**文件级异步互斥锁（Per-File Mutex）**，多会话并发修改同一文件时自动串行排队，修改不同文件时完全并发无阻塞。
 2. **后台异步非阻塞执行**：
    - 当在会话 A 中触发复杂任务后，用户可立即切入会话 B 进行独立工作，会话 A 将在后台无阻塞继续执行；
    - 会话状态自动流转为 `[running]`，完成后自动转换为 `[ready]` 或 `[done]`；
@@ -163,9 +166,14 @@
 2. **工作区信任门禁 (Workspace Trust)**：
    - 首次打开未经授权的目录时，CLI 主动阻断并弹出信任模态框；
    - 未经信任前，工作区被物理锁定在受限只读模式，无法执行任何系统命令或写操作。
-3. **底层绝对路径沙箱拦截 (Path Sandboxing)**：
-   - 规范化（`path.resolve`）并校验所有工具的目标绝对路径；
-   - 严格拦截任何跨越当前工作区根目录的目录穿越（Path Traversal）行为，敏感系统文件（如 `/etc`, `~/.ssh`）受物理级隔离保护。
+3. **底层规范路径防逃逸沙箱 (Canonical Path Sandboxing)**：
+   - 递归解析最近已存在祖先目录的 `fs.realpathSync` 并拼接未创建子路径，彻底拦截目录穿越（`../../etc/passwd`）与**符号链接逃逸（Symlink Escape）**攻击。
+4. **Shell 命令风险分级与细粒度授权**：
+   - **硬拦截 (`blocked`)**：在所有模式（含 `[auto]`）下物理拦截灾难性破坏命令（如 `rm -rf /`、`rm -rf ~`、Fork 炸弹、`mkfs`、`dd of=/dev/...`）。
+   - **高危分级 (`high`)**：`sudo`、`curl/wget | sh`、`git push --force`、`git reset --hard`、`rm -rf`、`chmod 777` 等在交互模式下标注 `[HIGH RISK]` 且永不被会话级自动批准跳过；普通命令支持按前缀（如 `npm test`）细粒度授权。
+5. **网络 SSRF 防护与凭据文件权限**：
+   - `fetch_url` 仅允许 `http:`/`https:` 协议，拦截本地回环、私网网段、云元数据地址与私网 DNS 解析，并逐跳校验重定向（最多 3 跳）。
+   - `~/.qingmei/config.json` 写入时采用原子替换并强制设置 `0o600` 权限，防止同机其他用户读取 API Key。
 
 ### 3.4 三层指令规则与上下文管理 (Context Engine)
 
@@ -176,17 +184,21 @@
 2. **运行时元认知上下文注入 (Runtime Meta-Context)**：
    - 在 System Prompt 元数据区域显式注入：当前 Provider、活动模型名称、上下文窗口规格、可用斜杠命令及已配置可选模型列表；
    - 规约 Agent 在回答自身运行时与模型配置问题时，直接提取元认知数据，禁止盲目调用工具扫描工作区代码或执行 Shell 命令。
-3. **上下文智能压缩 (Compaction Engine)**：
-   - 具备 1M 超大上下文感知与自适应滑窗计算；
-   - 当上下文超过阈值（默认 60%）时，自动触发增量压缩：折叠历史过长工具输出并提取关键进展，保留最近对话焦点。
+3. **面向 Prompt Cache 的 Checkpoint 压缩与 ReAct 稳定性**：
+   - 具备 1M 超大上下文感知与自适应预算计算；低于阈值（默认 60%）时保持历史消息前缀**严格不可变**，最大化服务端 KV Cache 命中率；
+   - 达到阈值时触发一次性 Checkpoint 持久化压缩：按安全工具调用边界切分（绝不割裂 `assistant(tool_calls)` 与 `role: 'tool'` 配对），提取含 `args.path` 在内的结构化工作记忆；
+   - **ReAct 推理闭环加固**：单步多个只读 (`safe`) 工具调用自动并发执行并按原序回填；内置重复工具调用死循环检测（软警告反思 + 硬阻断收尾）以及 `maxSteps` 上限优雅收尾总结。
 
 ### 3.5 扩展生态：MCP 协议与 Skill 体系
 
-1. **Model Context Protocol (MCP) 原生集成**：
+1. **内置核心工具集 (Built-in Coding Tools)**：
+   - 提供 8 个开箱即用核心工具：`read_file`（支持行切片、二进制检测、5MB/64KB 保护）、`write_file`、`edit_file`（唯一匹配校验、`replaceAll`、CRLF 保留与紧凑 Diff 预览）、`grep_search`（字面量/正则、glob、上下文行）、`find_files`（glob/子串查找）、`list_dir`（支持 1~5 层递归 `maxDepth`）、`run_command`（`AbortSignal` 实时取消、超时与 UTF-8 字节安全截断）、`fetch_url`（SSRF 防护）。
+2. **Model Context Protocol (MCP) 原生集成**：
    - 原生支持基于 `stdio` 隔离子进程沙箱与远程 `sse` 端点的 MCP 服务；
    - 自动命名空间隔离：`mcp__<server>__<tool>`，避免不同 MCP 服务间工具重名冲突；
+   - 遵循**最小权限原则**：优先读取 MCP 标准 `annotations.readOnlyHint` / `destructiveHint`，未知外部工具默认归类为 `mutating`；
    - 配置文件收敛于 `~/.qingmei/mcp.json`，独立管理。
-2. **Skill 技能体系**：
+3. **Skill 技能体系**：
    - 严格遵循标准 `SKILL.md` 元数据与 YAML 前导规范；
    - 支持全局技能仓库 `~/.qingmei/skills/` 与项目内技能热插拔注入；
    - 通过 `/skills` 指令可一键查看、激活或禁用技能。
@@ -220,8 +232,17 @@
 2. **运行时客户端热重载**：
    - 修改当前活动厂商 Key 时，即刻热重载内存中的 `LLMClient`，不中断当前会话且完整保留对话记忆；
    - 切换非当前厂商 Key 时，弹出直观选项供选择是否直接切换模型。
-3. **智能降级策略 (Smart Fallback)**：
-   - 删除当前厂商 Key 时，自动检测其他已配置的可用厂商，并推荐一键平滑降级切换，无缝刷新状态栏。
+3. **智能降级策略与协议容错 (Smart Fallback & Retry)**：
+   - 删除当前厂商 Key 时，自动检测其他已配置的可用厂商，并推荐一键平滑降级切换，无缝刷新状态栏；
+   - `LLMClient` 内置针对 `429`/`5xx`/`529` 与网络抖动的指数退避重试（支持 `AbortSignal` 立即中断），并在 OpenAI 兼容端点不识别 `stream_options`、`reasoning_effort`、`thinking_config` 或 `temperature` 等扩展字段时自动降级重试。
+
+### 3.8 非交互 Headless / CI 执行模式
+
+除全屏交互式 TUI 外，青袂提供面向脚本与 CI/CD 流水线的非交互执行通道（`src/cli/headless.ts`）：
+
+- **触发方式**：传入 `-p/--prompt <text>`、`--json`，或通过标准输入管道传入内容（如 `git diff | qingmei -p "审查本次变更" --json`）；
+- **运行时覆盖**：支持 `--mode`、`--model`、`--provider`、`--effort` 参数覆盖；默认安全模式为 `readonly`，永不阻塞等待交互确认；
+- **结构化输出**：`--json` 模式输出包含 `ok`、`reply`、`provider`、`model`、`mode`、`durationMs`、`usage`、`toolCalls`、`error` 的标准 JSON，便于下游脚本解析。
 
 ---
 

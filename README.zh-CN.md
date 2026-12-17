@@ -17,15 +17,19 @@
   - 支持后台非阻塞执行任务，随时在多个会话之间自由切入查看与交互。
   - 输入框为空时，按 `Tab` 键即可一键快速轮巡切换会话；支持 `/switch` 交互式选择器。
   - `/quit` 或 `/exit` 退出时具备**运行守卫 (Exit Guard)**：若有后台未完成任务将主动拦截并弹出提示。
-- **自主 ReAct 推理闭环**：多步工具调用、思维链 (Thinking/Reasoning) 实时流式呈现、智能循环检测与自我纠错机制。
+- **自主 ReAct 推理闭环与工程工具集**：
+  - 内置 8 个核心编码工具：`read_file`（行切片/二进制与大文件保护）、`write_file`、`edit_file`（精确增量替换、唯一匹配校验、CRLF 保留与紧凑 Diff 预览）、`grep_search`、`find_files`、`list_dir`（递归深度遍历）、`run_command`（`AbortSignal` 即时中断与字节安全截断）及 `fetch_url`（SSRF 防护）。
+  - 单步多个只读工具自动并发执行，内置自适应死循环检测与 `maxSteps` 优雅收尾；采用面向 Prompt Cache 的 Checkpoint 压缩，低阈值下保持历史前缀严格不可变。
+  - `LLMClient` 内置 `429`/`5xx` 指数退避重试与兼容端点参数自动降级。
 - **全包围一体式终端界面 (Integrated Boxed TUI)**：
   - 界面全屏铺满终端高与宽，外框外部保留舒适左右 Padding 留白；标题位于顶部，输入舱与状态栏锚定在底部。
   - 状态栏双层自适应架构：
     - **Line 1 (指标栏)**：实时展示上下文使用量（如 `[1.8k/1M (<0.1%)]`）、运行模式 `[interactive]`、模型 `[gemini-4-neon]`、1M 规格 `[1M]`、推理强度 `[high]` 与未信任警告。
     - **Line 2 (自适应会话栏 + 路径)**：智能适配标准模式（`[#1 (running)] [#2]*`）、紧凑模式与超宽折叠聚合模式（`#5* [running] (8 sessions: 2 running, 6 ready) | ~/path`）。
-- **工作区信任与路径沙箱 (Workspace Trust & Path Sandboxing)**：
+- **工作区信任与纵深安全沙箱 (Workspace Trust & Defense in Depth)**：
   - 首次打开未信任工作区时主动阻断并弹出信任确认，未信任模式下自动锁定为受限只读，禁止写文件与执行 Shell。
-  - 底层内置路径沙箱防逃逸机制，物理拦截越过项目根目录的恶意路径穿越与敏感系统文件篡改。
+  - 规范真实路径沙箱（`fs.realpathSync`）物理拦截目录穿越与符号链接逃逸；Shell 命令支持灾难性命令硬拦截、高危命令强制确认与前缀细粒度授权；`fetch_url` 内置私网/元数据 SSRF 防护；MCP 遵循最小权限原则；`config.json` 原子写入并强制 `0o600` 权限。
+- **非交互 Headless / CI 自动化模式**：支持 `qingmei -p "..."`、`--json` 结构化输出与标准输入管道（如 `git diff | qingmei -p "审查变更" --json`），无缝融入脚本与 CI 流水线。
 - **4 级安全防御模式 (Security Spectrum)**：
   - **`[interactive]`**：只读工具自动执行，写入文件及终端命令执行前强制进行人工确认。
   - **`[auto]`**：全自主放行执行，无需任何交互中断。
@@ -144,6 +148,19 @@ npm link
 
 ### 2. 本地 Shell 直通 (`!<cmd>`)
 输入以 `!` 开头的指令（如 `!git status` 或 `!npm test`），将直接在宿主环境中执行系统 Shell 命令，并实时捕获输出至历史视口中。
+
+### 3. 非交互 Headless / CI 模式 (`-p` / `--json` / 管道)
+无需启动全屏 TUI，即可直接用于脚本与 CI 流水线（默认以安全的 `readonly` 模式运行）：
+```bash
+# 单次提问并直接输出
+qingmei -p "总结 src/core/ 的整体架构"
+
+# 结合管道输入并输出结构化 JSON（含 reply、usage、toolCalls）
+git diff | qingmei -p "审查这段代码变更的潜在风险" --json
+
+# 指定模型、模式与推理强度
+qingmei -p "分析性能瓶颈" --mode readonly --model gemini-4-neon --effort high
+```
 
 ---
 

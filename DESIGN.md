@@ -79,9 +79,11 @@ Qingmei CLI features a decoupled, layered architecture divided into: **Terminal 
 ┌───────────────────────────────────▼────────────────────────────────────┐
 │                    ToolDispatcher (Tool Dispatch Engine)               │
 │  ┌─────────────────────────┐  ┌────────────────┐  ┌─────────────────┐  │
-│  │ Built-in File & Shell   │  │ MCP Tools      │  │ Skill Ext.      │  │
-│  │ read/write/edit/exec... │  │ (stdio / sse)  │  │ (SKILL.md spec) │  │
+│  │ Built-in 8 Core Tools   │  │ MCP Tools      │  │ Skill Ext.      │  │
+│  │ read/write/edit/grep/   │  │ (stdio / sse)  │  │ (SKILL.md spec) │  │
+│  │ find/list/exec/fetch    │  │ Least-Privilege│  │                 │  │
 │  └─────────────────────────┘  └────────────────┘  └─────────────────┘  │
+│  - Per-File Canonical Mutation Lock | Parallel Read-Only Tool Batches  │
 └───────────────────────────────────┬────────────────────────────────────┘
                                     │
 ┌───────────────────────────────────▼────────────────────────────────────┐
@@ -101,7 +103,7 @@ Qingmei CLI features a decoupled, layered architecture divided into: **Terminal 
 │  │ GLM / Zhipu AI   │  │ Grok / xAI       │  │ Qwen / DashScope     │  │
 │  │ GLM-5.x...       │  │ grok-4.x...      │  │ qwen-3.x...          │  │
 │  └──────────────────┘  └──────────────────┘  └──────────────────────┘  │
-│  - include_usage injection | Runtime hot-reloading | Smart Fallback    │
+│  - include_usage | Retry Backoff | Param Degradation | Hot-Reloading   │
 └────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -114,9 +116,10 @@ Qingmei CLI features a decoupled, layered architecture divided into: **Terminal 
 Unlike traditional CLI tools that lock the terminal while executing long-running tasks, Qingmei implements an in-memory parallel session pool:
 
 1. **Flat Storage & Memory Isolation**:
-   - Snapshot location: `~/.qingmei/sessions/<ws-hash>/<sessionId>.json`.
+   - Snapshot location: `~/.qingmei/sessions/<ws-hash>/<sessionId>.json`, persisted via **atomic temp-file + `rename`** to prevent corruption on unexpected exit.
    - Each workspace maps to multiple flat sessions without hierarchical nesting.
-   - Each `SessionInstance` encapsulates its own conversation history, viewport buffer, draft input, and an independent `AbortController`.
+   - Each `SessionInstance` encapsulates its own conversation history, viewport buffer, draft input, and an independent `AbortController` propagated down to tools (`run_command`, `grep_search`, `fetch_url`).
+   - Shared `ToolDispatcher` enforces a **per-file canonical async mutex** so concurrent sessions mutating the same file serialize safely while mutations to distinct files execute concurrently.
 2. **Non-Blocking Background Execution**:
    - Starting a build or test suite in Session A allows switching to Session B immediately to continue working without blocking.
    - Sessions automatically update state: `[ready]` -> `[running]` -> `[ready]` or `[done]`.
@@ -159,8 +162,14 @@ Unlike traditional CLI tools that lock the terminal while executing long-running
    - **`[chat]`**: Completely removes tool schemas from System Prompt, eliminating tool token overhead and hallucinated calls.
 2. **Workspace Trust Gateway**:
    - Opening an untrusted workspace locks the CLI into restricted read-only mode until explicitly approved.
-3. **Physical Path Sandboxing**:
-   - Normalizes (`path.resolve`) and validates all file operations against the workspace root, intercepting directory traversal attacks (e.g., `../../etc/passwd`).
+3. **Canonical Path Sandboxing (Anti-Symlink Escape)**:
+   - Resolves the deepest existing ancestor via `fs.realpathSync` and rejoins not-yet-created segments, blocking both directory traversal (`../../etc/passwd`) and symlink escape attacks.
+4. **Shell Risk Guard & Granular Approvals**:
+   - **Hard-Blocked (`blocked`)**: Catastrophic commands (`rm -rf /`, `rm -rf ~`, fork bombs, `mkfs`, `dd of=/dev/...`) are blocked in every mode including `[auto]`.
+   - **High-Risk (`high`)**: `sudo`, `curl/wget | sh`, `git push --force`, `git reset --hard`, `rm -rf`, `chmod 777` are tagged `[HIGH RISK]` and never bypassed by broad session approvals; normal commands support granular prefix approval (`approveCommandPrefix`).
+5. **SSRF Protection & Credential File Permissions**:
+   - `fetch_url` permits only `http:`/`https:`, blocks loopback/private/link-local/cloud-metadata hosts and DNS resolutions, and re-validates every redirect hop (up to 3).
+   - `~/.qingmei/config.json` is atomically written with `0o600` POSIX permissions to protect API keys on shared hosts.
 
 ### 3.4 Layered Instructions & Context Engine
 
@@ -170,16 +179,21 @@ Unlike traditional CLI tools that lock the terminal while executing long-running
    - **Dynamic Skill Directives**: `SKILL.md` (activated on-demand).
 2. **Runtime Meta-Context Injection**:
    - Injects runtime provider, active model ID, context window limit, slash commands, and available model catalog directly into the System Prompt. Eliminates redundant codebase scans when querying CLI status.
-3. **Intelligent Compaction**:
-   - Automatically compresses verbose tool outputs and extracts progress summaries when context reaches 60% capacity.
+3. **Cache-Friendly Checkpoint Compaction & ReAct Hardening**:
+   - Keeps the dialogue prefix strictly immutable below the 60% compaction threshold to maximize server-side Prompt Cache / KV Cache hits.
+   - When the threshold is crossed, performs a persisted checkpoint compaction along safe tool-call boundaries (never orphaning `role: 'tool'` messages) and captures touched file paths (`args.path`, etc.) in structured memory.
+   - **ReAct Loop Hardening**: Concurrent execution for batches of read-only (`safe`) tool calls with deterministic result ordering, adaptive repetitive loop detection (soft reflection warning + hard stop wrap-up), and graceful tool-less `maxSteps` wrap-up summaries.
 
 ### 3.5 Extensibility: MCP & Skill Protocols
 
-1. **Model Context Protocol (MCP)**:
+1. **Built-in Coding Toolset**:
+   - 8 core built-in tools: `read_file` (line ranges, binary detection, 5MB/64KB guards), `write_file`, `edit_file` (exact unique match, `replaceAll`, CRLF preservation, compact diff preview), `grep_search` (literal/regex, glob, context lines), `find_files` (glob/substring), `list_dir` (recursive `maxDepth` 1-5), `run_command` (`AbortSignal` cancellation, timeout & UTF-8 byte-safe truncation), and `fetch_url` (SSRF-protected).
+2. **Model Context Protocol (MCP)**:
    - Native integration with MCP Tools, Resources, and Prompts over `stdio` sandboxed sub-processes and remote `sse` endpoints.
    - Isolated namespaces: `mcp__<server>__<tool>`.
+   - **Least-Privilege Inference**: Honors MCP `annotations.readOnlyHint` / `destructiveHint` and defaults unknown external tools to `mutating`.
    - Dedicated configuration file at `~/.qingmei/mcp.json`.
-2. **Skill Extension System**:
+3. **Skill Extension System**:
    - Compliant with the standard `SKILL.md` specification with YAML frontmatter.
    - Supports global skills in `~/.qingmei/skills/` and project-local skills.
 
@@ -203,8 +217,17 @@ Unlike traditional CLI tools that lock the terminal while executing long-running
    - Masked credential previews (`DeepSeek (sk-****3f9a)`), sub-second connectivity probes, and diagnosis recommendations.
 2. **Runtime Client Hot-Reloading**:
    - Updating credentials reloads `LLMClient` instantly in memory without restarting or losing dialogue history.
-3. **Smart Fallback**:
+3. **Smart Fallback & Protocol Resilience**:
    - Removing the active provider key prompts an automated, graceful fallback to alternative configured providers.
+   - `LLMClient` implements exponential backoff retries for `429`/`5xx`/`529` and transient network errors (abortable via `AbortSignal`), plus automatic parameter degradation when OpenAI-compatible endpoints reject optional fields (`stream_options`, `reasoning_effort`, `thinking_config`, `temperature`).
+
+### 3.8 Headless / CI Automation Mode
+
+Alongside the full-screen interactive TUI, Qingmei provides a non-interactive execution channel (`src/cli/headless.ts`) for scripts and CI/CD pipelines:
+
+- **Invocation**: Triggered via `-p/--prompt <text>`, `--json`, or piped stdin (e.g. `git diff | qingmei -p "Review this diff" --json`).
+- **Runtime Overrides**: Supports `--mode`, `--model`, `--provider`, and `--effort`; defaults to `readonly` mode for safety and never blocks waiting for TTY confirmation.
+- **Structured Output**: `--json` outputs a clean JSON payload (`ok`, `reply`, `provider`, `model`, `mode`, `durationMs`, `usage`, `toolCalls`, `error`).
 
 ---
 

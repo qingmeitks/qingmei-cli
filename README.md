@@ -17,15 +17,19 @@
   - Non-blocking background task execution: start a task in one session and seamlessly switch to another to work on something else.
   - Quick cycle between sessions with `Tab` when input is empty, or open the interactive picker with `/switch`.
   - **Exit Guard**: Prompts a confirmation warning when exiting if background tasks are still running.
-- **Autonomous ReAct Reasoning Loop**: Multi-step tool use, thought/reasoning stream rendering, loop detection, and self-healing.
+- **Autonomous ReAct Reasoning Loop & Built-in Coding Toolset**:
+  - 8 core built-in tools: `read_file` (line ranges, binary/size guards), `write_file`, `edit_file` (exact unique match, `replaceAll`, CRLF preservation, compact diff preview), `grep_search`, `find_files`, `list_dir` (recursive `maxDepth`), `run_command` (`AbortSignal` cancellation & byte-safe truncation), and `fetch_url` (SSRF-protected).
+  - Concurrent execution for read-only tool batches, adaptive repetitive loop guard, graceful `maxSteps` wrap-up, and Checkpoint compaction that keeps prefixes immutable for maximum Prompt Cache hit rates.
+  - Built-in `429`/`5xx` exponential backoff retries and automatic parameter degradation across OpenAI-compatible endpoints.
 - **Integrated Boxed TUI**:
   - Full-screen layout filling terminal width and height with comfortable outer padding; title at the top, input dock and status bar anchored at the bottom.
   - Adaptive dual-line status bar:
     - **Line 1 (Metrics)**: Context token usage (e.g. `[1.8k/1M (<0.1%)]`), running mode `[interactive]`, active model `[gemini-4-neon]`, `[1M]` badge, reasoning effort `[high]`, and untrusted warning.
     - **Line 2 (Adaptive Sessions + Path)**: Standard mode (`[#1 (running)] [#2]*`), compact mode, and ultra-wide collapsed aggregation mode (`#5* [running] (8 sessions: 2 running, 6 ready) | ~/path`).
-- **Workspace Trust & Path Sandboxing**:
+- **Workspace Trust & Defense-in-Depth Sandboxing**:
   - Automatically prompts for trust when opening unfamiliar repositories. Untrusted workspaces are locked to restricted read-only mode to prevent prompt injection and supply-chain attacks.
-  - Built-in path sandboxing strictly intercepts directory traversals and mutating operations targeting files outside the workspace root.
+  - Canonical path sandboxing (`fs.realpathSync`) blocks directory traversal and symlink escapes; shell risk guard hard-blocks catastrophic commands and protects high-risk commands from broad approvals; `fetch_url` enforces SSRF & redirect protection; MCP tools default to least-privilege; `config.json` is atomically written with `0o600` permissions.
+- **Headless / CI Automation Mode**: Run one-shot prompts (`qingmei -p "..."`), structured `--json` output, and stdin pipes (`git diff | qingmei -p "Review diff" --json`) without launching the full-screen TUI.
 - **4-Tier Security Modes**:
   - **`[interactive]`**: Read tools execute automatically; write/shell tools require user confirmation.
   - **`[auto]`**: Fully autonomous execution with zero confirmation prompts.
@@ -144,6 +148,19 @@ Type `@` in the input dock to trigger fuzzy file path auto-completion across you
 
 ### 2. Host Shell Passthrough (`!<cmd>`)
 Prefix any command with `!` (e.g. `!git status` or `!npm test`) to execute native shell commands directly on the host machine and capture the output inside the TUI viewport.
+
+### 3. Headless / CI Automation Mode (`-p` / `--json` / Pipes)
+Run Qingmei directly in scripts or CI pipelines without launching the full-screen TUI (defaults to safe `readonly` mode):
+```bash
+# One-shot prompt
+qingmei -p "Summarize the architecture of src/core/"
+
+# Piped stdin with structured JSON output (includes reply, usage, toolCalls)
+git diff | qingmei -p "Review this diff for potential issues" --json
+
+# Runtime overrides for mode, model, and reasoning effort
+qingmei -p "Analyze performance bottlenecks" --mode readonly --model gemini-4-neon --effort high
+```
 
 ---
 
