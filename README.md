@@ -17,15 +17,22 @@
   - Non-blocking background task execution: start a task in one session and seamlessly switch to another to work on something else.
   - Quick cycle between sessions with `Tab` when input is empty, or open the interactive picker with `/switch`.
   - **Exit Guard**: Prompts a confirmation warning when exiting if background tasks are still running.
-- **Autonomous ReAct Reasoning Loop**: Multi-step tool use, thought/reasoning stream rendering, loop detection, and self-healing.
+- **Autonomous ReAct Reasoning Loop & Built-in Coding Toolset**:
+  - 8 core built-in tools: `read_file` (line ranges, binary/size guards), `write_file`, `edit_file` (exact unique match, `replaceAll`, CRLF preservation, compact diff preview), `grep_search`, `find_files`, `list_dir` (recursive `maxDepth`), `run_command` (`AbortSignal` cancellation & byte-safe truncation), and `fetch_url` (SSRF-protected).
+  - Concurrent execution for read-only tool batches, adaptive repetitive loop guard, graceful `maxSteps` wrap-up, and **LLM-driven Smart Compaction** (with automatic heuristic fallback) that keeps prefixes immutable for maximum Prompt Cache hit rates.
+  - Built-in `429`/`5xx` exponential backoff retries and automatic parameter degradation across OpenAI-compatible endpoints.
+- **Interactive Diff Preview Modal & `/undo` Rollback**:
+  - Preview colorized, scrollable diffs with line numbers and surrounding context before approving `edit_file` / `write_file` in `[interactive]` mode.
+  - Per-session file change stack supporting `/undo`, `/undo <n>`, and `/undo list` to revert edits or remove newly created files.
 - **Integrated Boxed TUI**:
   - Full-screen layout filling terminal width and height with comfortable outer padding; title at the top, input dock and status bar anchored at the bottom.
   - Adaptive dual-line status bar:
     - **Line 1 (Metrics)**: Context token usage (e.g. `[1.8k/1M (<0.1%)]`), running mode `[interactive]`, active model `[gemini-4-neon]`, `[1M]` badge, reasoning effort `[high]`, and untrusted warning.
     - **Line 2 (Adaptive Sessions + Path)**: Standard mode (`[#1 (running)] [#2]*`), compact mode, and ultra-wide collapsed aggregation mode (`#5* [running] (8 sessions: 2 running, 6 ready) | ~/path`).
-- **Workspace Trust & Path Sandboxing**:
+- **Workspace Trust & Defense-in-Depth Sandboxing**:
   - Automatically prompts for trust when opening unfamiliar repositories. Untrusted workspaces are locked to restricted read-only mode to prevent prompt injection and supply-chain attacks.
-  - Built-in path sandboxing strictly intercepts directory traversals and mutating operations targeting files outside the workspace root.
+  - Canonical path sandboxing (`fs.realpathSync`) blocks directory traversal and symlink escapes; shell risk guard hard-blocks catastrophic commands and protects high-risk commands from broad approvals; `fetch_url` enforces SSRF & redirect protection; MCP tools default to least-privilege; `config.json` is atomically written with `0o600` permissions.
+- **Headless / CI Automation Mode**: Run one-shot prompts (`qingmei -p "..."`), structured `--json` output, and stdin pipes (`git diff | qingmei -p "Review diff" --json`) without launching the full-screen TUI.
 - **4-Tier Security Modes**:
   - **`[interactive]`**: Read tools execute automatically; write/shell tools require user confirmation.
   - **`[auto]`**: Fully autonomous execution with zero confirmation prompts.
@@ -44,10 +51,10 @@
   - **Moonshot / Kimi**: Pre-configured with `kimi-k3.1-pro` (default), `kimi-k3.1-pro-highspeed`, and `kimi-k3` (1M context, tools + reasoning).
   - **MiniMax**: Pre-configured with `MiniMax-M4` (default) and `MiniMax-M4-Highspeed` (1M context, tools + reasoning).
   - **Hunyuan / Tencent HY**: Pre-configured with `hy4` (default) and `hy4-flash` (1M context, tools + reasoning).
-- **Prompt Cache Hit Rate & Token Usage Tracker**:
-  - Automatically captures server-side KV Cache / Prompt Cache metrics per request and outputs low-intrusion stats beneath replies (e.g. `[1.4s | in: 1,200 (cached: 1,000, 83.3%) | out: 300]`).
-  - Dedicated `/usage` (token billing and cache savings) and `/stats` (session diagnostics and tool execution matrix) commands.
-  - Redesigned exit summary card with cyan `QINGMEI` block wordmark and clean multi-line resource breakdown.
+- **Token Cost Estimation & Prompt Cache Savings**:
+  - Automatically captures server-side KV Cache / Prompt Cache metrics and computes real-time estimated cost across all 10 official providers (e.g. `[1.4s | in: 1,200 (cached: 1,000, 83.3%) | out: 300 | ~$0.0012]`).
+  - Dedicated `/usage` (token breakdown, estimated session cost, cache savings, and active model rates) and `/stats` (session diagnostics and tool execution matrix) commands.
+  - Redesigned exit summary card with cyan `QINGMEI` block wordmark and clean multi-line resource & cost breakdown.
 - **Model Context Protocol (MCP)**: Native support for MCP Tools, Resources, and Prompts over `stdio` process sandboxes and remote `sse` transports, with automatic namespace isolation (`mcp__<server>__<tool>`).
 - **Skill Extension Engine**: Standard `SKILL.md` parser and global skill registry in `~/.qingmei/skills/` with hot-pluggable injection.
 - **Layered Instruction Rules**:
@@ -115,8 +122,9 @@ Within the `qingmei` interactive prompt, type `/` to view suggestions with `Tab`
 | **`/mcp`** | Check connected MCP servers health and registered tool count | `/mcp` |
 | **`/trust [path]`** | Trust current workspace (enables mutating tools) | `/trust` |
 | **`/untrust [path]`** | Untrust workspace and switch to restricted read-only mode | `/untrust` |
-| **`/compact`** | Compact and optimize context memory | `/compact` |
-| **`/usage`** | Inspect Token consumption and server-side Prompt Cache hit rate | `/usage` |
+| **`/undo [n\|list]`** | Rollback recent file edits/writes in this session (`/undo list` supported) | `/undo 2` |
+| **`/compact`** | Run LLM-driven smart context compaction (with heuristic fallback) | `/compact` |
+| **`/usage`** | Inspect Token consumption, Prompt Cache hit rate, estimated cost & cache savings | `/usage` |
 | **`/stats`** | Show session activity diagnostics, turns, and tool metrics | `/stats` |
 | **`/clear`** | Clear screen viewport (retains session memory) | `/clear` |
 | **`/config`** | Show current configuration (`/config edit` to edit in editor) | `/config` |
@@ -144,6 +152,19 @@ Type `@` in the input dock to trigger fuzzy file path auto-completion across you
 
 ### 2. Host Shell Passthrough (`!<cmd>`)
 Prefix any command with `!` (e.g. `!git status` or `!npm test`) to execute native shell commands directly on the host machine and capture the output inside the TUI viewport.
+
+### 3. Headless / CI Automation Mode (`-p` / `--json` / Pipes)
+Run Qingmei directly in scripts or CI pipelines without launching the full-screen TUI (defaults to safe `readonly` mode):
+```bash
+# One-shot prompt
+qingmei -p "Summarize the architecture of src/core/"
+
+# Piped stdin with structured JSON output (includes reply, usage, toolCalls)
+git diff | qingmei -p "Review this diff for potential issues" --json
+
+# Runtime overrides for mode, model, and reasoning effort
+qingmei -p "Analyze performance bottlenecks" --mode readonly --model gemini-4-neon --effort high
+```
 
 ---
 

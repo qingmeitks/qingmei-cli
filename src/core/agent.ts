@@ -18,17 +18,18 @@ import {
 import { SkillManager } from '../skills/manager.js';
 import { MCPManager } from '../mcp/manager.js';
 import { SecurityMode, ModelMetadata, ThinkingEffort, CompactionConfig } from '../config/types.js';
-import { ToolExecutionContext } from '../tools/types.js';
+import { ToolExecutionContext, ConfirmActionDetails } from '../tools/types.js';
 import { getModelMetadata } from '../config/loader.js';
 import { SessionTracker } from './stats/tracker.js';
 import { TurnStats } from './stats/types.js';
+import { FileChangeTracker, UndoOperationResult } from './undo.js';
 
 export interface AgentCallbacks {
   onReasoningChunk?: (delta: string) => void;
   onTextChunk?: (delta: string) => void;
   onToolCallStart?: (name: string, id: string) => void;
   onToolCallResult?: (name: string, result: string, durationMs: number, success: boolean) => void;
-  onConfirm?: (description: string) => Promise<boolean>;
+  onConfirm?: (description: string, details?: ConfirmActionDetails) => Promise<boolean>;
   onTurnCompleted?: (stats: TurnStats) => void;
 }
 
@@ -104,6 +105,14 @@ export class QingmeiAgent {
     return this.pool.activeSession.tracker;
   }
 
+  get fileChanges(): FileChangeTracker {
+    return this.pool.activeSession.fileChanges;
+  }
+
+  undoLastFileChanges(count = 1): UndoOperationResult[] {
+    return this.pool.activeSession.fileChanges.undoLast(count);
+  }
+
   setWorkspaceTrusted(trusted: boolean): void {
     this.isWorkspaceTrusted = trusted;
     this.pool.updateConfig({ isWorkspaceTrusted: trusted });
@@ -136,6 +145,17 @@ export class QingmeiAgent {
 
   compactSession(): CompactionResult {
     const result = this.contextManager.compactHistory(this.session.messages);
+    this.session.messages = result.compactedMessages;
+    this.saveActiveSession();
+    return result;
+  }
+
+  async compactSessionSmart(signal?: AbortSignal): Promise<CompactionResult> {
+    const result = await this.contextManager.compactHistorySmart(
+      this.session.messages,
+      this.llmClient,
+      signal
+    );
     this.session.messages = result.compactedMessages;
     this.saveActiveSession();
     return result;

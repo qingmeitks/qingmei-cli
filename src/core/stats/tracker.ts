@@ -1,8 +1,9 @@
 import chalk from 'chalk';
 import { TokenUsage } from '../llm/types.js';
 import { ToolActivityStats, TurnStats, UsageSummary, ActivitySummary } from './types.js';
+import { getModelPricing, calculateTokenCost, formatUsd, CostBreakdown } from './pricing.js';
 
-export const APP_VERSION = 'v0.1.4';
+export const APP_VERSION = 'v0.1.5';
 export const QINGMEI_LOGO_LINES = [
   '█▀█ █ █▄ █ █▀▀ █▀▄▀█ █▀▀ █',
   '▀▀█ █ █ ▀█ █▄█ █ ▀ █ ██▄ █',
@@ -39,7 +40,12 @@ export function formatTurnSummary(turn: TurnStats): string {
     outPart += ` (reasoning: ${formatNumber(turn.usage.reasoningTokens)})`;
   }
 
-  return `[${dur} | in: ${inPart} | out: ${outPart}]`;
+  let costPart = '';
+  if (turn.cost && turn.cost.totalCostUsd > 0) {
+    costPart = ` | ~${formatUsd(turn.cost.totalCostUsd)}`;
+  }
+
+  return `[${dur} | in: ${inPart} | out: ${outPart}${costPart}]`;
 }
 
 export function formatExitSummary(activity: ActivitySummary): string | null {
@@ -73,6 +79,14 @@ export function formatExitSummary(activity: ActivitySummary): string | null {
     `Total:      ${formatNumber(totalTokens)}`,
   ];
 
+  if (activity.usage.estimatedCostUsd > 0) {
+    let costLine = `Est. Cost:  ${formatUsd(activity.usage.estimatedCostUsd)}`;
+    if (activity.usage.estimatedCacheSavingsUsd > 0) {
+      costLine += ` (saved ${formatUsd(activity.usage.estimatedCacheSavingsUsd)} via cache)`;
+    }
+    lines.push(costLine);
+  }
+
   return lines.join('\n');
 }
 
@@ -84,11 +98,15 @@ export class SessionTracker {
   private totalCachedTokens = 0;
   private totalReasoningTokens = 0;
   private totalRequests = 0;
+  private totalCostUsd = 0;
+  private totalCacheSavingsUsd = 0;
   private lastTurn?: TurnStats;
   private toolStats = new Map<string, ToolActivityStats>();
 
-  recordTurn(usage?: TokenUsage, durationMs = 0): void {
+  recordTurn(usage?: TokenUsage, durationMs = 0, modelId?: string, provider?: string): void {
     this.turns++;
+    let turnCost: CostBreakdown | undefined;
+
     if (usage && (usage.promptTokens > 0 || usage.completionTokens > 0)) {
       this.totalRequests++;
       this.totalPromptTokens += usage.promptTokens;
@@ -97,10 +115,19 @@ export class SessionTracker {
       if (usage.reasoningTokens) {
         this.totalReasoningTokens += usage.reasoningTokens;
       }
+
+      const pricing = getModelPricing(modelId, provider);
+      if (pricing) {
+        turnCost = calculateTokenCost(usage, pricing);
+        this.totalCostUsd += turnCost.totalCostUsd;
+        this.totalCacheSavingsUsd += turnCost.cacheSavingsUsd;
+      }
     }
     this.lastTurn = {
       durationMs,
       usage,
+      cost: turnCost,
+      modelId,
     };
   }
 
@@ -139,6 +166,8 @@ export class SessionTracker {
       totalReasoningTokens: this.totalReasoningTokens,
       totalCachedTokens: this.totalCachedTokens,
       overallCacheHitRate: overallRate,
+      estimatedCostUsd: this.totalCostUsd,
+      estimatedCacheSavingsUsd: this.totalCacheSavingsUsd,
       lastTurn: this.lastTurn,
     };
   }
@@ -176,6 +205,8 @@ export class SessionTracker {
     this.totalCachedTokens = 0;
     this.totalReasoningTokens = 0;
     this.totalRequests = 0;
+    this.totalCostUsd = 0;
+    this.totalCacheSavingsUsd = 0;
     this.lastTurn = undefined;
     this.toolStats.clear();
   }

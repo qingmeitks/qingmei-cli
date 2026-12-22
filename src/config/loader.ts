@@ -25,6 +25,7 @@ import {
   getQingmeiHome,
 } from './defaults.js';
 import { parseModelMetadataFromId } from '../core/llm/client.js';
+import { atomicWriteFileSync } from '../core/utils/atomic_write.js';
 
 
 export function ensureQingmeiEnvironment(): void {
@@ -45,7 +46,9 @@ export function ensureQingmeiEnvironment(): void {
 
   // 2. Initialize default config.json with all preset providers and models if missing
   if (!fs.existsSync(configPath)) {
-    fs.writeFileSync(configPath, JSON.stringify(DEFAULT_PRESET_CONFIG, null, 2), 'utf-8');
+    atomicWriteFileSync(configPath, JSON.stringify(DEFAULT_PRESET_CONFIG, null, 2), {
+      mode: 0o600,
+    });
   }
 
   // 3. Initialize default mcp.json if missing
@@ -221,7 +224,9 @@ export function saveConfig(updates: Partial<QingmeiConfig>): QingmeiConfig {
   };
 
   const configPath = getConfigPath();
-  fs.writeFileSync(configPath, JSON.stringify(merged, null, 2), 'utf-8');
+  atomicWriteFileSync(configPath, JSON.stringify(merged, null, 2), {
+    mode: 0o600,
+  });
   return loadConfig();
 }
 

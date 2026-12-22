@@ -13,6 +13,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.1.5] - 2026-12-17
+
+### Added
+- **Interactive Diff Preview Modal & `/undo` File Rollback**:
+  - Added `src/core/diff.ts` and `src/core/undo.ts`: in `[interactive]` mode, `edit_file` and `write_file` open a centered scrollable `diff_confirm` modal (`Up/Down`/`PageUp/PageDown`) showing line numbers, surrounding context, and colorized additions/deletions before applying changes.
+  - Added per-session `FileChangeTracker` undo stack and `/undo`, `/undo <n>`, `/undo list` slash commands to restore modified files or remove newly created files.
+- **LLM-Driven Smart Compaction**:
+  - Added `compactDialogueHistoryWithLLM` for auto-checkpoint and `/compact` summarization (runs with `thinkingEffort: 'off'` and automatically falls back to heuristic extraction on error); upgraded `/compact` with a live spinner and `[Smart LLM]` / `[Heuristic fallback]` indicator.
+- **Token Cost Estimation & Prompt Cache Savings**:
+  - Added `src/core/stats/pricing.ts` covering all 10 official providers, accumulating per-turn estimated cost and cache savings across model switches and surfacing them in per-turn summaries, `/usage`, `/stats`, and the exit summary card.
+- **Expanded & Hardened Built-in Coding Toolset**:
+  - Added `edit_file` (exact unique replacement, `replaceAll`, CRLF preservation, compact diff preview), `grep_search` (literal/regex, `glob` filter, `contextLines`, skips `node_modules`/`.git`/binary files), and `find_files` (glob & substring search).
+  - Hardened `read_file` (binary detection, 5MB cap, 64KB line-boundary truncation), `list_dir` (recursive `maxDepth` 1-5), and `run_command` (`AbortSignal` subprocess cancellation, timeout reporting, UTF-8 byte-safe truncation).
+- **Headless / CI Automation Mode**:
+  - Added root CLI flags `-p/--prompt <text>`, `--json`, `--mode`, `--model`, `--provider`, and `--effort` with piped stdin support and structured JSON output.
+- **Per-File Concurrent Write Lock & Atomic Persistence**:
+  - Added canonical per-file async mutex locking in `ToolDispatcher` to serialize concurrent multi-session mutations targeting the same file.
+  - Added `atomicWriteFileSync` (temp file + `fs.renameSync`) for crash-safe persistence of `config.json`, session snapshots, and Markdown exports.
+
+### Security
+- **Anti-Symlink Escape Path Sandboxing**: Upgraded `isPathContained` and `isWorkspaceTrusted` to resolve canonical real paths via `resolveCanonicalPath`, blocking symlink escape attacks.
+- **Shell Command Risk Guard & Granular Approvals**: Added `assessShellCommandRisk` to hard-block catastrophic commands (`rm -rf /`, fork bombs, `mkfs`, `dd of=/dev/...`) across all modes, prevent high-risk commands (`sudo`, `curl | bash`, `git push --force`, etc.) from bypassing confirmation, and support prefix-level approvals (`approveCommandPrefix`).
+- **`fetch_url` SSRF Protection**: Restricted to `http:`/`https:`, blocked loopback/private/link-local/cloud-metadata hosts and DNS resolutions, and added per-hop redirect validation (max 3 hops).
+- **MCP Least-Privilege & Credential Permissions**: Honored MCP `annotations.readOnlyHint` / `destructiveHint`, defaulted unknown external MCP tools to `mutating`, and enforced `0o600` permissions on `~/.qingmei/config.json`.
+
+### Changed & Fixed
+- **ReAct Engine & Prompt Cache Stability**:
+  - Added concurrent execution for batches of read-only (`safe`) tool calls, adaptive repetitive loop detection, and graceful tool-less `maxSteps` wrap-up summaries.
+  - Switched auto-compaction to cache-friendly Checkpoint compaction (keeping prefixes immutable below threshold), fixed tool-call boundary splitting to prevent orphaned `role: 'tool'` messages, and fixed `args.path` extraction in structured memory.
+- **`LLMClient` Protocol Resilience & Fixes**:
+  - Added exponential backoff retries for `429`/`5xx`/network errors (abortable via `AbortSignal`) and automatic parameter degradation (`stream_options`, `reasoning_effort`, `thinking_config`, `temperature`).
+  - Fixed `supportsTools` inference for modern reasoning models and fixed `chat()` dropping `toolCalls`.
+- **Modularization & Consistency**:
+  - Modularized `src/cli/ui/prompt.ts` (1,587 lines) into `layout.ts`, `suggestions.ts`, `modals.ts`, `viewport_renderer.ts`, and a slim coordinator `prompt.ts` (100% backward-compatible exports).
+  - Extracted `src/cli/commands/slash_router.ts` and `src/cli/ui/terminal.ts` from `src/cli/repl.ts`; aligned default export path to `~/.qingmei/export/` with zero-emoji Markdown headings; synced CLI `--version` to `0.1.5`.
+
+---
+
 ## [0.1.4] - 2026-12-17
 
 ### Added

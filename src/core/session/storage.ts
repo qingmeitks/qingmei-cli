@@ -3,6 +3,8 @@ import path from 'path';
 import os from 'os';
 import crypto from 'crypto';
 import { ChatMessage } from '../llm/types.js';
+import { getQingmeiHome } from '../../config/defaults.js';
+import { atomicWriteFileSync } from '../utils/atomic_write.js';
 
 export interface SessionSnapshot {
   id: string;
@@ -86,7 +88,7 @@ export function extractPreview(messages: ChatMessage[]): string {
 export function saveSessionSnapshot(snapshot: SessionSnapshot): void {
   const dir = ensureWorkspaceSessionDir(snapshot.cwd);
   const filePath = path.join(dir, `${snapshot.id}.json`);
-  fs.writeFileSync(filePath, JSON.stringify(snapshot, null, 2), 'utf-8');
+  atomicWriteFileSync(filePath, JSON.stringify(snapshot, null, 2));
 }
 
 export function findMatchingSnapshot(snapshots: SessionSnapshot[], query: string): SessionSnapshot | undefined {
@@ -217,8 +219,7 @@ export function deleteAllSessionSnapshots(cwd: string): number {
 export function exportSessionToMarkdown(snapshot: SessionSnapshot, customTargetPath?: string): string {
   let targetPath = customTargetPath;
   if (!targetPath) {
-    const homeDir = os.homedir();
-    const exportDir = path.join(homeDir, '.qingmei', 'exports');
+    const exportDir = path.join(getQingmeiHome(), 'export');
     if (!fs.existsSync(exportDir)) {
       fs.mkdirSync(exportDir, { recursive: true });
     }
@@ -247,12 +248,12 @@ export function exportSessionToMarkdown(snapshot: SessionSnapshot, customTargetP
 
   for (const msg of snapshot.messages) {
     if (msg.role === 'user') {
-      lines.push(`### 👤 User`);
+      lines.push(`### User`);
       lines.push('');
       lines.push(msg.content || '');
       lines.push('');
     } else if (msg.role === 'assistant') {
-      lines.push(`### 🤖 Qingmei Agent`);
+      lines.push(`### Qingmei Agent`);
       lines.push('');
       if (msg.reasoning_content) {
         lines.push('> **Thinking / Reasoning**:');
@@ -272,7 +273,7 @@ export function exportSessionToMarkdown(snapshot: SessionSnapshot, customTargetP
         lines.push('');
       }
     } else if (msg.role === 'tool') {
-      lines.push(`#### 🔧 Tool Output (${msg.name || 'tool'})`);
+      lines.push(`#### Tool Output (${msg.name || 'tool'})`);
       lines.push('```');
       lines.push(msg.content || '');
       lines.push('```');
@@ -280,6 +281,6 @@ export function exportSessionToMarkdown(snapshot: SessionSnapshot, customTargetP
     }
   }
 
-  fs.writeFileSync(targetPath, lines.join('\n'), 'utf-8');
+  atomicWriteFileSync(targetPath, lines.join('\n'));
   return targetPath;
 }

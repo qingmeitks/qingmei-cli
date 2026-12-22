@@ -1,12 +1,23 @@
 import { ToolDefinition } from '../core/llm/types.js';
+import { DiffLine } from '../core/diff.js';
+import { FileChangeRecord } from '../core/undo.js';
 
 export type ToolSecurityLevel = 'safe' | 'mutating' | 'dangerous';
+
+export interface ConfirmActionDetails {
+  toolName: string;
+  title?: string;
+  summary?: string;
+  diffLines?: DiffLine[];
+}
 
 export interface ToolExecutionContext {
   workingDirectory: string;
   securityMode: 'interactive' | 'auto' | 'readonly' | 'chat';
   isWorkspaceTrusted?: boolean;
-  confirmAction?: (description: string) => Promise<boolean>;
+  signal?: AbortSignal;
+  confirmAction?: (description: string, details?: ConfirmActionDetails) => Promise<boolean>;
+  onFileMutated?: (record: Omit<FileChangeRecord, 'id' | 'timestamp'>) => void;
 }
 
 

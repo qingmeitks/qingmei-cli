@@ -1,4 +1,6 @@
 import { describe, it, expect } from 'vitest';
+import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { isWorkspaceTrusted, isPathContained } from '../../src/core/security/trust.js';
 import { SecurityGuard } from '../../src/core/security.js';
@@ -81,5 +83,36 @@ describe('Workspace Trust & Path Sandboxing', () => {
     const traversalRes = await guard.checkPermission(mutatingTool, { path: '../../etc/hosts' }, trustedCtx);
     expect(traversalRes.allowed).toBe(false);
     expect(traversalRes.reason).toContain('Path traversal');
+  });
+
+  it('should block symlink escape attacks outside workspace', () => {
+    const workspaceDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qingmei-ws-'));
+    const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qingmei-outside-'));
+
+    try {
+      const secretFile = path.join(outsideDir, 'secret.txt');
+      fs.writeFileSync(secretFile, 'top-secret', 'utf-8');
+
+      // Symlink to an outside file
+      const fileLink = path.join(workspaceDir, 'link-to-secret.txt');
+      fs.symlinkSync(secretFile, fileLink);
+
+      // Symlink to an outside directory (testing non-existent child file creation)
+      const dirLink = path.join(workspaceDir, 'link-to-dir');
+      fs.symlinkSync(outsideDir, dirLink);
+
+      expect(isPathContained('link-to-secret.txt', workspaceDir)).toBe(false);
+      expect(isPathContained('link-to-dir/new-file.txt', workspaceDir)).toBe(false);
+
+      // Legitimate internal symlink stays allowed
+      const internalFile = path.join(workspaceDir, 'real.txt');
+      fs.writeFileSync(internalFile, 'ok', 'utf-8');
+      const internalLink = path.join(workspaceDir, 'internal-link.txt');
+      fs.symlinkSync(internalFile, internalLink);
+      expect(isPathContained('internal-link.txt', workspaceDir)).toBe(true);
+    } finally {
+      fs.rmSync(workspaceDir, { recursive: true, force: true });
+      fs.rmSync(outsideDir, { recursive: true, force: true });
+    }
   });
 });

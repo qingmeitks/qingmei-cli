@@ -1,5 +1,7 @@
 import { Command } from 'commander';
 import { startRepl } from './repl.js';
+import { runHeadless, readPipedStdin } from './headless.js';
+import { SecurityMode, ThinkingEffort } from '../config/types.js';
 import {
   runConfigInitWizard,
   printConfigList,
@@ -16,8 +18,36 @@ export function createCli(): Command {
   program
     .name('qingmei')
     .description('A modern TypeScript Agent CLI with MCP and Skill integration')
-    .version('0.1.1')
-    .action(async () => {
+    .version('0.1.5')
+    .option('-p, --prompt <text>', 'Run a single prompt in non-interactive headless mode')
+    .option('--json', 'Output structured JSON result (headless mode)')
+    .option('--mode <mode>', 'Security mode override (readonly, auto, chat, interactive)')
+    .option('--model <model>', 'Override active model ID')
+    .option('--provider <provider>', 'Override active provider ID')
+    .option('--effort <level>', 'Override reasoning effort (off, low, medium, high)')
+    .action(async (options) => {
+      const isPiped = !process.stdin.isTTY;
+      if (options.prompt || options.json || isPiped) {
+        const stdinContent = isPiped ? await readPipedStdin() : '';
+        const validModes: SecurityMode[] = ['interactive', 'auto', 'readonly', 'chat'];
+        const mode = validModes.includes(options.mode) ? (options.mode as SecurityMode) : undefined;
+        const validEfforts: ThinkingEffort[] = ['off', 'low', 'medium', 'high'];
+        const effort = validEfforts.includes(options.effort)
+          ? (options.effort as ThinkingEffort)
+          : undefined;
+
+        const result = await runHeadless({
+          prompt: options.prompt,
+          stdinContent,
+          json: Boolean(options.json),
+          mode,
+          model: options.model,
+          provider: options.provider,
+          effort,
+        });
+        process.exit(result.exitCode);
+      }
+
       await startRepl();
     });
 
