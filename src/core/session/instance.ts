@@ -6,6 +6,7 @@ import { ContextManager } from '../context.js';
 import { ModelMetadata, SecurityMode, ThinkingEffort } from '../../config/types.js';
 import { ToolExecutionContext, ConfirmActionDetails } from '../../tools/types.js';
 import { SessionStatus, SessionSummary, SessionInstanceCallbacks } from './types.js';
+import { SessionSnapshotState } from './storage.js';
 import { SessionTracker } from '../stats/tracker.js';
 import { FileChangeTracker } from '../undo.js';
 
@@ -115,6 +116,49 @@ export class SessionInstance {
     }
   }
 
+  private persistCheckpoint(state: SessionSnapshotState): void {
+    if (this.sessionManager.messages.length === 0) return;
+    try {
+      const usage = this.contextManager.getContextUsage(this.sessionManager.messages);
+      this.sessionManager.save(this.workingDirectory, usage.usedTokens, this.name, state);
+    } catch {
+      // Checkpoint failures must never abort the active agent turn
+    }
+  }
+
+  private closeDanglingToolCalls(reason: string): boolean {
+    const messages = this.sessionManager.messages;
+    if (messages.length === 0) return false;
+
+    const answeredIds = new Set<string>();
+    let idx = messages.length - 1;
+    while (idx >= 0 && messages[idx].role === 'tool') {
+      const tcId = messages[idx].tool_call_id;
+      if (tcId) answeredIds.add(tcId);
+      idx--;
+    }
+
+    if (idx < 0) return false;
+    const candidate = messages[idx];
+    if (candidate.role !== 'assistant' || !candidate.tool_calls || candidate.tool_calls.length === 0) {
+      return false;
+    }
+
+    let appended = false;
+    for (const tc of candidate.tool_calls) {
+      if (!answeredIds.has(tc.id)) {
+        this.sessionManager.addMessage({
+          role: 'tool',
+          name: tc.function.name,
+          tool_call_id: tc.id,
+          content: `[${reason}]`,
+        });
+        appended = true;
+      }
+    }
+    return appended;
+  }
+
   async run(userInput: string, callbacks: SessionInstanceCallbacks = {}): Promise<string> {
     this.abort(); // Clear any stale controller
     this.abortController = new AbortController();
@@ -123,12 +167,13 @@ export class SessionInstance {
     this.setStatus('running');
     callbacks.onStatusChange?.('running');
 
-    // 1. Add User message to session
+    // 1. Add User message to session and checkpoint immediately as running
     this.sessionManager.addMessage({
       role: 'user',
       content: userInput,
     });
     this.updatedAt = Date.now();
+    this.persistCheckpoint('running');
 
     const turnStartTime = Date.now();
     let turnPromptTokens = 0;
@@ -357,6 +402,9 @@ export class SessionInstance {
             this.updatedAt = Date.now();
           }
 
+          // Step-level atomic checkpoint after tool batch completes (valid tool_call/tool pairs)
+          this.persistCheckpoint('running');
+
           if (currentStep >= this.maxSteps) {
             needsWrapUpReason = `Reached the maximum step limit (${this.maxSteps}). Summarize what has been accomplished and what remains without calling additional tools.`;
           }
@@ -418,9 +466,8 @@ export class SessionInstance {
           }
         }
 
-        // Auto-save snapshot
-        const usage = this.contextManager.getContextUsage(this.sessionManager.messages);
-        this.sessionManager.save(this.workingDirectory, usage.usedTokens, this.name);
+        // Auto-save snapshot as idle after normal turn completion
+        this.persistCheckpoint('idle');
 
         const turnDurationMs = Date.now() - turnStartTime;
         const finalTurnUsage: TokenUsage | undefined = hasTurnUsage
@@ -486,6 +533,7 @@ export class SessionInstance {
 
         const isCancelled = signal.aborted || err.name === 'AbortError' || err.message?.includes('cancelled') || err.message?.includes('aborted');
         if (isCancelled) {
+          this.closeDanglingToolCalls('Interrupted by user');
           const assistantText = currentContent
             ? `${currentContent} [Interrupted]`
             : (currentReasoning ? `[Interrupted during reasoning]` : `[Interrupted by user]`);
@@ -497,11 +545,15 @@ export class SessionInstance {
           };
           this.sessionManager.addMessage(partialMsg);
           this.updatedAt = Date.now();
+          this.persistCheckpoint('interrupted');
 
           this.setStatus('ready', 'cancelled');
           callbacks.onStatusChange?.('ready');
           return currentContent || '';
         }
+
+        this.closeDanglingToolCalls('Execution error');
+        this.persistCheckpoint('error');
 
         this.setStatus('error', err.message || String(err));
         callbacks.onStatusChange?.('error', err.message);

@@ -8,6 +8,7 @@ import { MultiSessionPool } from './session/pool.js';
 import { SessionInstance } from './session/instance.js';
 import {
   SessionSnapshot,
+  SessionSnapshotState,
   CrossWorkspaceSessionSnapshot,
   RelinkWorkspaceResult,
   PruneWorkspacesResult,
@@ -165,8 +166,12 @@ export class QingmeiAgent {
     return result;
   }
 
-  saveActiveSession(name?: string): SessionSnapshot {
-    return this.pool.saveActiveSession(name);
+  saveActiveSession(name?: string, lastState?: SessionSnapshotState): SessionSnapshot {
+    return this.pool.saveActiveSession(name, lastState);
+  }
+
+  saveAllNonEmptySessions(options?: { markRunningAs?: SessionSnapshotState }): number {
+    return this.pool.saveAllNonEmptySessions(options);
   }
 
   resumeSession(sessionId: string): boolean {

@@ -27,6 +27,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Added `/sessions prune` using a mandatory multiselect modal showing full original paths plus a confirmation modal to safely remove deleted-workspace sessions without accidentally deleting unmounted external drives.
 - **Unified Dynamic `QINGMEI_HOME` Path Resolution**:
   - Added `getSessionsDir()`, `getSkillsDir()`, `getExportDir()`, and `getGlobalInstructionsPath()` in `src/config/defaults.ts` and updated `ensureQingmeiEnvironment()` and session storage/export paths so `QINGMEI_HOME` overrides apply consistently (including optional local storage via `QINGMEI_HOME=./.qingmei`).
+- **Interruption Checkpoints, Crash Exit Guards & Recovery Hint**:
+  - Added optional `lastState?: 'idle' | 'running' | 'interrupted' | 'error'` to `SessionSnapshot` and `SessionManager` (100% backwards compatible).
+  - Added Step-level atomic checkpoints in `SessionInstance.run()` (saving `'running'` after user input and after each completed ReAct tool batch, `'idle'` on completion, and closing dangling `tool_calls` before saving `'interrupted'` / `'error'` on cancel or failure).
+  - Added `MultiSessionPool.saveAllNonEmptySessions()` and REPL process exit guards (`SIGTERM`, `SIGHUP`, `uncaughtException`) to persist all non-empty active and background sessions and restore terminal raw mode / cursor visibility on abnormal termination; `/exit` now also saves all non-empty sessions.
+  - Added lightweight `getLatestSessionSnapshot()` / `findRecentInterruptedSnapshot()` and a non-invasive startup notice in `repl.ts` when the latest workspace snapshot ended as `'running'` or `'interrupted'` within 24 hours.
 
 ### Changed & Fixed
 - **Disk I/O & Caching Optimizations**:

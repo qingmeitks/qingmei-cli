@@ -13,6 +13,8 @@ import {
   WorkspaceSummaryEntry,
 } from './workspace_index.js';
 
+export type SessionSnapshotState = 'idle' | 'running' | 'interrupted' | 'error';
+
 export interface SessionSnapshot {
   id: string;
   name?: string;
@@ -22,6 +24,7 @@ export interface SessionSnapshot {
   messageCount: number;
   usedTokens: number;
   preview: string;
+  lastState?: SessionSnapshotState;
   messages: ChatMessage[];
 }
 
@@ -206,6 +209,81 @@ export function listSessionSnapshots(cwd: string): SessionSnapshot[] {
 
   // Sort by updatedAt descending (newest first)
   return results.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+}
+
+export function getLatestSessionSnapshot(cwd: string): SessionSnapshot | null {
+  const resolved = resolveWorkspace(cwd, { createIfMissing: false });
+  if (!resolved) {
+    return null;
+  }
+
+  const dir = path.join(getSessionsDir(), resolved.record.id);
+  if (!fs.existsSync(dir)) {
+    return null;
+  }
+
+  const candidates: { fullPath: string; mtimeMs: number }[] = [];
+  try {
+    const files = fs.readdirSync(dir);
+    for (const file of files) {
+      if (!file.endsWith('.json')) continue;
+      const fullPath = path.join(dir, file);
+      try {
+        const stat = fs.statSync(fullPath);
+        if (stat.isFile()) {
+          candidates.push({ fullPath, mtimeMs: stat.mtimeMs });
+        }
+      } catch {
+        // ignore unreadable files
+      }
+    }
+  } catch {
+    return null;
+  }
+
+  if (candidates.length === 0) return null;
+  candidates.sort((a, b) => b.mtimeMs - a.mtimeMs);
+
+  for (const item of candidates) {
+    try {
+      const content = fs.readFileSync(item.fullPath, 'utf-8');
+      return JSON.parse(content) as SessionSnapshot;
+    } catch {
+      // Fallback to next newest if corrupted
+    }
+  }
+
+  return null;
+}
+
+export function findRecentInterruptedSnapshot(
+  cwd: string,
+  maxAgeMs = 24 * 60 * 60 * 1000
+): SessionSnapshot | null {
+  const latest = getLatestSessionSnapshot(cwd);
+  if (!latest) return null;
+  if (latest.lastState !== 'running' && latest.lastState !== 'interrupted') {
+    return null;
+  }
+  const msgCount = latest.messageCount || latest.messages?.length || 0;
+  if (msgCount <= 0) return null;
+  const ts = latest.updatedAt || latest.createdAt || 0;
+  if (Date.now() - ts > maxAgeMs) {
+    return null;
+  }
+  return latest;
+}
+
+export function formatRelativeAge(timestampMs: number, nowMs = Date.now()): string {
+  const diffMs = Math.max(0, nowMs - timestampMs);
+  const diffSec = Math.floor(diffMs / 1000);
+  if (diffSec < 60) return 'just now';
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHour = Math.floor(diffMin / 60);
+  if (diffHour < 24) return `${diffHour}h ago`;
+  const diffDay = Math.floor(diffHour / 24);
+  return `${diffDay}d ago`;
 }
 
 export function listAllSessionSnapshots(): CrossWorkspaceSessionSnapshot[] {

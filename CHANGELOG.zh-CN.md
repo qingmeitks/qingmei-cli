@@ -26,6 +26,11 @@
   - 新增 `/sessions prune` 强制采用多选弹窗展示完整原路径并二次确认，防止误删暂时未挂载的外接盘项目会话。
 - **统一动态 `QINGMEI_HOME` 路径解析**：
   - 在 `src/config/defaults.ts` 新增 `getSessionsDir()`、`getSkillsDir()`、`getExportDir()`、`getGlobalInstructionsPath()`，并更新 `ensureQingmeiEnvironment()` 与会话存储/导出路径，确保 `QINGMEI_HOME` 覆盖全局生效（支持按需 `QINGMEI_HOME=./.qingmei`）。
+- **中断检查点、异常退出兜底与启动恢复提示**：
+  - `SessionSnapshot` 与 `SessionManager` 新增可选字段 `lastState?: 'idle' | 'running' | 'interrupted' | 'error'`（100% 向后兼容旧快照）。
+  - `SessionInstance.run()` 新增 Step 级原子检查点：收到用户输入与每批 ReAct 工具结果回填后落盘为 `'running'`，正常结束落盘为 `'idle'`，取消或报错时自动闭合悬空 `tool_calls` 并落盘为 `'interrupted'` / `'error'`。
+  - 新增 `MultiSessionPool.saveAllNonEmptySessions()` 与 REPL 异常信号兜底（`SIGTERM`、`SIGHUP`、`uncaughtException`），退出时统一保存所有非空活跃/后台会话并恢复终端 Raw Mode 与光标；`/exit` 同步改为保存全部非空会话。
+  - 新增轻量 `getLatestSessionSnapshot()` / `findRecentInterruptedSnapshot()`，启动时默认开启干净新会话，仅当工作区最新快照为 24 小时内的 `'running'` 或 `'interrupted'` 时输出一行非侵入恢复提示。
 
 ### 优化与修复 (Changed & Fixed)
 - **磁盘读写与缓存优化**：

@@ -324,6 +324,10 @@ sequenceDiagram
 - **惰性登记**：仅在首次写入快照时创建工作区目录并登记 `workspaces.json`，只读查询不产生临时垃圾条目。
 - **旧版无损兼容**：首次升级且 `workspaces.json` 缺失时，一次性只读扫描现有子目录并原地纳管（绝不重命名旧目录或改写旧 `sess_*.json`）；同仓库旧根/子目录冲突时全部保留不丢失，支持 100% 无损回退旧版。
 - **REPL 兜底管理**：跨盘拷贝等 inode 变更场景通过 `/resume --all` 或 `/sessions relink` 交互式衔接；孤儿清理 `/sessions prune` 强制使用多选弹窗展示完整原路径并二次确认，避免误删未挂载外接盘上的会话。
+- **中断检查点与异常退出恢复**：
+  - `SessionSnapshot` 支持可选 `lastState`（`'idle' | 'running' | 'interrupted' | 'error'`，兼容旧快照）：`SessionInstance.run()` 在收到用户输入及每个 ReAct Step 回填完 `role: 'tool'` 后原子落盘为 `'running'`，正常结束落盘为 `'idle'`，取消/报错时自动闭合悬空 `tool_calls` 并分别落盘为 `'interrupted'` / `'error'`。
+  - `MultiSessionPool.saveAllNonEmptySessions()` 在正常 `/exit` 与异常信号（`SIGTERM`、`SIGHUP`、`uncaughtException`）退出时统一保存全部非空会话（包括后台会话，跳过空会话）并恢复终端 Raw Mode 与光标。
+  - REPL 启动时默认开启干净新会话，仅轻量读取当前工作区最新快照（O(1) 选最新 `mtime` 文件）；若为 24 小时内的 `'running'` 或 `'interrupted'` 快照，在历史区首行展示非侵入恢复提示（引导 `/resume <id>`）。
 
 ---
 

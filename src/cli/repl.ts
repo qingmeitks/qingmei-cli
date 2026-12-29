@@ -20,8 +20,76 @@ import { expandMentions } from '../core/context/mention.js';
 import { applySwitchedSessionToTui } from './commands/session.js';
 import { handleSlashCommand } from './commands/slash_router.js';
 import { formatTurnSummary, formatExitSummary } from '../core/stats/tracker.js';
+import {
+  SessionSnapshot,
+  findRecentInterruptedSnapshot,
+  formatRelativeAge,
+} from '../core/session/storage.js';
 
 export { clearTerminal };
+
+export function formatInterruptedSessionNotice(
+  snapshot: SessionSnapshot,
+  nowMs = Date.now()
+): string {
+  const nameTag = snapshot.name ? ` [${snapshot.name}]` : '';
+  const msgCount = snapshot.messageCount || snapshot.messages?.length || 0;
+  const ageStr = formatRelativeAge(snapshot.updatedAt || snapshot.createdAt || nowMs, nowMs);
+  return `! Interrupted session detected: ${snapshot.id}${nameTag} (${msgCount} msgs, ${ageStr}). Run /resume ${snapshot.id} to continue.`;
+}
+
+export function registerProcessExitGuards(agent: QingmeiAgent): () => void {
+  let handled = false;
+
+  const flushAndRestoreTerminal = () => {
+    if (handled) return;
+    handled = true;
+    try {
+      agent.saveAllNonEmptySessions({ markRunningAs: 'interrupted' });
+    } catch {
+      // Best-effort snapshot persistence on abnormal termination
+    }
+    try {
+      agent.pool.terminateAll();
+    } catch {
+      // Ignore termination errors
+    }
+    try {
+      if (process.stdin.isTTY && typeof process.stdin.setRawMode === 'function') {
+        process.stdin.setRawMode(false);
+      }
+      process.stdout.write('\x1b[?25h');
+    } catch {
+      // Ignore terminal restore errors
+    }
+  };
+
+  const onSigTerm = () => {
+    flushAndRestoreTerminal();
+    process.exit(143);
+  };
+
+  const onSigHup = () => {
+    flushAndRestoreTerminal();
+    process.exit(129);
+  };
+
+  const onUncaughtException = (err: Error) => {
+    flushAndRestoreTerminal();
+    console.error(chalk.red(`\nFatal error: ${err?.message || String(err)}`));
+    process.exit(1);
+  };
+
+  process.on('SIGTERM', onSigTerm);
+  process.on('SIGHUP', onSigHup);
+  process.on('uncaughtException', onUncaughtException);
+
+  return () => {
+    process.removeListener('SIGTERM', onSigTerm);
+    process.removeListener('SIGHUP', onSigHup);
+    process.removeListener('uncaughtException', onUncaughtException);
+  };
+}
 
 export async function startRepl(): Promise<void> {
   // 1. Check if configured, otherwise auto-trigger setup wizard
@@ -108,6 +176,7 @@ export async function startRepl(): Promise<void> {
     mcpManager,
   });
   agent.dispatcher.registry = toolRegistry;
+  const cleanupExitGuards = registerProcessExitGuards(agent);
 
   const initialUsage = agent.getContextUsage();
   const initialBar = agent.pool.getStatusBarSecondLine(process.stdout.columns || 80);
@@ -123,6 +192,11 @@ export async function startRepl(): Promise<void> {
 
   // 4. Main REPL loop
   clearTerminal();
+  const recentInterrupted = findRecentInterruptedSnapshot(agent.workingDirectory);
+  if (recentInterrupted) {
+    tuiPrompt.addHistory(chalk.yellow(formatInterruptedSessionNotice(recentInterrupted)));
+    tuiPrompt.addHistory('');
+  }
   while (true) {
     const currentUsage = agent.getContextUsage();
     const sessionBarText = agent.pool.getStatusBarSecondLine(process.stdout.columns || 80);
@@ -209,6 +283,7 @@ export async function startRepl(): Promise<void> {
       try {
         const handled = await handleSlashCommand(cmd, argStr, agent, tuiPrompt);
         if (handled === 'exit') {
+          cleanupExitGuards();
           await mcpManager.disconnectAll();
           process.stdout.write('\x1b[2J\x1b[3J\x1b[H\x1b[?25h');
           const exitSummary = formatExitSummary(agent.tracker.getActivitySummary());

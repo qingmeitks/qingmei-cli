@@ -309,6 +309,10 @@ All persistent files reside within `<QINGMEI_HOME>` (default `~/.qingmei/`, over
 - **Lazy registration**: Directories and `workspaces.json` entries are created only when saving the first snapshot; read-only queries never pollute the index.
 - **Lossless legacy compatibility**: On first upgrade (when `workspaces.json` is absent), a single read-only scan adopts existing directories in-place without moving directories or rewriting `sess_*.json` files. Root/subdir collisions preserve all records so nothing is lost and rollback remains seamless.
 - **REPL recovery & cleanup**: Cross-device moves and orphan management stay inside the REPL (`/resume --all`, `/sessions relink`, and `/sessions prune` with mandatory multiselect showing full paths + confirmation modal to protect unmounted external drives).
+- **Crash checkpoints & non-invasive recovery**:
+  - `SessionSnapshot` carries an optional `lastState` (`'idle' | 'running' | 'interrupted' | 'error'`, backwards compatible): `SessionInstance.run()` atomically checkpoints `'running'` on user message and after each ReAct tool batch, `'idle'` on completion, and closes dangling `tool_calls` before saving `'interrupted'` or `'error'` on abort/failure.
+  - `MultiSessionPool.saveAllNonEmptySessions()` persists all non-empty sessions (including background sessions, skipping empty ones) on `/exit` and abnormal exit hooks (`SIGTERM`, `SIGHUP`, `uncaughtException`) while restoring terminal raw mode and cursor visibility.
+  - On REPL startup, Qingmei always opens a clean new session and inspects only the single newest snapshot by `mtime`; if it is a `'running'` or `'interrupted'` session within 24 hours, a non-invasive single-line notice suggests `/resume <id>`.
 
 ---
 

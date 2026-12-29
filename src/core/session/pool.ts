@@ -5,6 +5,7 @@ import { SessionInstance, SessionInstanceConfig } from './instance.js';
 import { SessionStatus, SessionSummary } from './types.js';
 import {
   SessionSnapshot,
+  SessionSnapshotState,
   CrossWorkspaceSessionSnapshot,
   RelinkWorkspaceResult,
   PruneWorkspacesResult,
@@ -202,11 +203,17 @@ export class MultiSessionPool {
     const target = identifier ? this.findSession(identifier) : this.activeSession;
     if (!target) return null;
 
+    const wasRunning = target.isRunning;
     target.abort();
     // Auto-save non-empty snapshot before close (keeps lazy workspace registration intact)
     if (target.sessionManager.messages.length > 0) {
       const usage = target.contextManager.getContextUsage(target.sessionManager.messages);
-      target.sessionManager.save(target.workingDirectory, usage.usedTokens, target.name);
+      target.sessionManager.save(
+        target.workingDirectory,
+        usage.usedTokens,
+        target.name,
+        wasRunning ? 'interrupted' : 'idle'
+      );
     }
 
     this.sessions.delete(target.id);
@@ -259,14 +266,38 @@ export class MultiSessionPool {
 
   // --- Snapshot Storage Integrations ---
 
-  saveActiveSession(name?: string): SessionSnapshot {
+  saveActiveSession(name?: string, lastState?: SessionSnapshotState): SessionSnapshot {
     const active = this.activeSession;
     if (name) {
       active.name = name;
       active.sessionManager.sessionName = name;
     }
     const usage = active.contextManager.getContextUsage(active.sessionManager.messages);
-    return active.sessionManager.save(active.workingDirectory, usage.usedTokens, active.name);
+    const effectiveState = lastState ?? (active.isRunning ? 'running' : 'idle');
+    return active.sessionManager.save(active.workingDirectory, usage.usedTokens, active.name, effectiveState);
+  }
+
+  saveAllNonEmptySessions(options: { markRunningAs?: SessionSnapshotState } = {}): number {
+    let savedCount = 0;
+    const runningState = options.markRunningAs ?? 'interrupted';
+
+    for (const session of this.sessions.values()) {
+      if (session.sessionManager.messages.length === 0) continue;
+      const state: SessionSnapshotState = session.isRunning
+        ? runningState
+        : session.status === 'error'
+        ? 'error'
+        : 'idle';
+      try {
+        const usage = session.contextManager.getContextUsage(session.sessionManager.messages);
+        session.sessionManager.save(session.workingDirectory, usage.usedTokens, session.name, state);
+        savedCount++;
+      } catch {
+        // Best-effort save during exit/signal handling
+      }
+    }
+
+    return savedCount;
   }
 
   resumeSessionFromSnapshotObject(snapshot: SessionSnapshot): SessionInstance {

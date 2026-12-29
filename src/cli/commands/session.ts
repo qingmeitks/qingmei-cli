@@ -660,10 +660,8 @@ export async function handleQuitWithRunningGuard(
   const runningSessions = agent.pool.getRunningSessions();
 
   if (runningSessions.length === 0) {
-    // Save active session only if non-empty (keeps lazy workspace registration intact)
-    if (agent.session.messages.length > 0) {
-      agent.saveActiveSession();
-    }
+    // Save all non-empty sessions (including background sessions) while keeping lazy registration intact
+    agent.saveAllNonEmptySessions({ markRunningAs: 'idle' });
     return true; // proceed to exit
   }
 
@@ -679,10 +677,8 @@ export async function handleQuitWithRunningGuard(
   });
 
   if (confirmed) {
+    agent.saveAllNonEmptySessions({ markRunningAs: 'interrupted' });
     agent.pool.terminateAll();
-    if (agent.session.messages.length > 0) {
-      agent.saveActiveSession();
-    }
     return true; // proceed to exit
   }
 
