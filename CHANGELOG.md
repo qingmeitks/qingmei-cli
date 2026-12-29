@@ -13,6 +13,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.1.6] - 2026-12-29
+
+### Added
+- **Resilient Workspace Session Index & Lossless Legacy Adoption**:
+  - Added `src/core/session/workspace_index.ts` managing `<QINGMEI_HOME>/sessions/workspaces.json` with dual-hash `byPath` and `byInode` (`bigint` stat) indexes for O(1) lookup and automatic same-filesystem move/rename rebinding.
+  - Added triple anti-false-positive guards for inode auto-rebind (old path must be gone, `birthtimeMs` consistency within 1000ms, and non-conflicting zero-subprocess `.git/config` `origin` fingerprint) while safely skipping `dev=0`/`ino=0` virtual filesystems.
+  - Enforced strict per-copy isolation across separate Git clones and worktrees (resolving copy root via the nearest `.git` directory or worktree pointer file) while unifying root and subdirectories within the same copy.
+  - Implemented one-time read-only legacy adoption: existing `<16-char-hash>` directories and `sess_*.json` files are indexed in-place without renaming or rewriting, preserving root/subdir collision entries and enabling 100% lossless rollback.
+- **REPL Cross-Workspace & Orphan Management Commands**:
+  - Extended `/resume` with `--all` (`/resume --all`) to browse and resume snapshots across all workspaces, prioritizing missing-path orphans with `[missing]` badges and displaying source path notices when migrated.
+  - Added `/sessions relink` to interactively merge another/orphan workspace's snapshots into the current workspace (preserving newer duplicates on same-ID conflict) and clean up the old index entry.
+  - Added `/sessions prune` using a mandatory multiselect modal showing full original paths plus a confirmation modal to safely remove deleted-workspace sessions without accidentally deleting unmounted external drives.
+- **Unified Dynamic `QINGMEI_HOME` Path Resolution**:
+  - Added `getSessionsDir()`, `getSkillsDir()`, `getExportDir()`, and `getGlobalInstructionsPath()` in `src/config/defaults.ts` and updated `ensureQingmeiEnvironment()` and session storage/export paths so `QINGMEI_HOME` overrides apply consistently (including optional local storage via `QINGMEI_HOME=./.qingmei`).
+
+### Changed & Fixed
+- **Disk I/O & Caching Optimizations**:
+  - Moved `resolutionCache` lookup ahead of `resolveWorkspaceRoot(cwd)` to skip redundant `realpathSync` calls and upward `.git` traversals on cache hits.
+  - Added a single-slot `mtimeMs`-validated `parsedIndexCache` for read-only index queries while keeping `{ bypassCache: true }` read-modify-write safety inside `mutateWorkspaceIndex`.
+  - Added negative caching for existing unregistered directories on read-only lookups to eliminate repeated cache-miss scans.
+  - Eliminated duplicate snapshot reads/parses in `loadSessionSnapshot` (alias fallback) and `handleResumeSession` (interactive selection and direct-ID lookup).
+  - Eliminated N+1 `workspaces.json` reads in `pruneWorkspacesByIds` and duplicate `resolveWorkspace` calls in `relinkWorkspaceSessions`.
+  - Skipped auto-save on empty sessions (`messages.length === 0`) during `closeSession()` and `/exit` to keep lazy workspace registration intact (explicit `/save` remains unchanged).
+- **Docs & Tests**:
+  - Synced `DESIGN.md`, `DESIGN.zh-CN.md`, `README.md`, and `README.zh-CN.md` with the resilient workspace storage layout and new slash commands; bumped CLI version to `0.1.6`.
+
+---
+
 ## [0.1.5] - 2026-12-17
 
 ### Added
