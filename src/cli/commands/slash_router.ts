@@ -15,7 +15,7 @@ import { LLMClient, parseModelMetadataFromId } from '../../core/llm/client.js';
 import { TuiPrompt } from '../ui/prompt.js';
 import { clearTerminal } from '../ui/terminal.js';
 import { SecurityMode, ThinkingEffort } from '../../config/types.js';
-import { SUPPORTED_PROVIDERS, CONFIG_PATH } from '../../config/defaults.js';
+import { SUPPORTED_PROVIDERS, getConfigPath } from '../../config/defaults.js';
 import { addTrustedWorkspace, removeTrustedWorkspace } from '../../core/security/trust.js';
 import {
   handleNewSession,
@@ -654,7 +654,7 @@ export async function handleSlashCommand(
       const conf = loadConfig();
       tuiPrompt.addHistory([
         chalk.bold('Qingmei Global Configuration:'),
-        chalk.dim(`Config file: ${CONFIG_PATH}`),
+        chalk.dim(`Config file: ${getConfigPath()}`),
         `  Active Provider: ${chalk.cyan(conf.activeProvider)}`,
         `  Active Model:    ${chalk.cyan(conf.activeModel)}`,
         `  Security Mode:   ${chalk.cyan(conf.securityMode)}`,

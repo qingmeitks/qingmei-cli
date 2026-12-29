@@ -122,6 +122,45 @@ export function saveSessionSnapshot(snapshot: SessionSnapshot): void {
   atomicWriteFileSync(filePath, JSON.stringify(snapshot, null, 2));
 }
 
+/**
+ * Pure helper that returns a message list with synthetic `role: 'tool'` entries
+ * appended for any dangling trailing assistant `tool_calls` lacking responses.
+ * Returns the original array unchanged when no closure is needed.
+ */
+export function appendMissingToolCallResults(
+  messages: ChatMessage[],
+  reason: string
+): ChatMessage[] {
+  if (messages.length === 0) return messages;
+
+  const answeredIds = new Set<string>();
+  let idx = messages.length - 1;
+  while (idx >= 0 && messages[idx].role === 'tool') {
+    const tcId = messages[idx].tool_call_id;
+    if (tcId) answeredIds.add(tcId);
+    idx--;
+  }
+
+  if (idx < 0) return messages;
+  const candidate = messages[idx];
+  if (candidate.role !== 'assistant' || !candidate.tool_calls || candidate.tool_calls.length === 0) {
+    return messages;
+  }
+
+  const missing = candidate.tool_calls.filter((tc) => !answeredIds.has(tc.id));
+  if (missing.length === 0) return messages;
+
+  return [
+    ...messages,
+    ...missing.map((tc) => ({
+      role: 'tool' as const,
+      name: tc.function.name,
+      tool_call_id: tc.id,
+      content: `[${reason}]`,
+    })),
+  ];
+}
+
 export function findMatchingSnapshot(snapshots: SessionSnapshot[], query: string): SessionSnapshot | undefined {
   const q = query.trim().toLowerCase();
   if (!q) return undefined;

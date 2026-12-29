@@ -10,13 +10,6 @@ import {
   QingmeiConfigSchema,
 } from './types.js';
 import {
-  QINGMEI_HOME,
-  CONFIG_PATH,
-  MCP_CONFIG_PATH,
-  SKILLS_DIR,
-  SESSIONS_DIR,
-  EXPORT_DIR,
-  GLOBAL_INSTRUCTIONS_PATH,
   SUPPORTED_PROVIDERS,
   DEFAULT_PRESET_CONFIG,
   ProviderDefinition,

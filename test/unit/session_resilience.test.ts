@@ -23,6 +23,7 @@ import { QingmeiAgent } from '../../src/core/agent.js';
 import { TuiPrompt } from '../../src/cli/ui/prompt.js';
 import { handleQuitWithRunningGuard } from '../../src/cli/commands/session.js';
 import { formatInterruptedSessionNotice, registerProcessExitGuards } from '../../src/cli/repl.js';
+import { SkillManager } from '../../src/skills/manager.js';
 
 function createMockLLMClient(
   handler: (callIndex: number, messages: ChatMessage[], options: LLMOptions) => AsyncGenerator<StreamEvent, void, unknown> | StreamEvent[]
@@ -332,17 +333,75 @@ describe('Session Interruption Checkpoints & Crash Resilience', () => {
     expect(loadSessionSnapshot(tmpWs, s2.id)?.lastState).toBe('idle');
     expect(loadSessionSnapshot(tmpWs, s3.id)).toBeNull();
 
-    // Verify registerProcessExitGuards attaches and cleans up cleanly
+    // Verify registerProcessExitGuards attaches and cleans up all 5 listeners cleanly
     const beforeTerm = process.listenerCount('SIGTERM');
     const beforeHup = process.listenerCount('SIGHUP');
+    const beforeInt = process.listenerCount('SIGINT');
     const beforeUncaught = process.listenerCount('uncaughtException');
+    const beforeReject = process.listenerCount('unhandledRejection');
     const cleanup = registerProcessExitGuards(agent);
     expect(process.listenerCount('SIGTERM')).toBe(beforeTerm + 1);
     expect(process.listenerCount('SIGHUP')).toBe(beforeHup + 1);
+    expect(process.listenerCount('SIGINT')).toBe(beforeInt + 1);
     expect(process.listenerCount('uncaughtException')).toBe(beforeUncaught + 1);
+    expect(process.listenerCount('unhandledRejection')).toBe(beforeReject + 1);
     cleanup();
     expect(process.listenerCount('SIGTERM')).toBe(beforeTerm);
     expect(process.listenerCount('SIGHUP')).toBe(beforeHup);
+    expect(process.listenerCount('SIGINT')).toBe(beforeInt);
     expect(process.listenerCount('uncaughtException')).toBe(beforeUncaught);
+    expect(process.listenerCount('unhandledRejection')).toBe(beforeReject);
+  });
+
+  it('closes dangling tool_calls when force-saving a running session without mutating memory', () => {
+    const llmClient = createMockLLMClient(() => [{ type: 'done', fullContent: 'ok' }]);
+    const agent = new QingmeiAgent({
+      workingDirectory: tmpWs,
+      securityMode: 'interactive',
+      llmClient,
+      activeModel: model,
+    });
+
+    const s = agent.pool.activeSession;
+    s.sessionManager.addMessage({ role: 'user', content: 'run tool' });
+    s.sessionManager.addMessage({
+      role: 'assistant',
+      content: null,
+      tool_calls: [
+        { id: 'tc_dangling', type: 'function', function: { name: 'read_file', arguments: '{"path":"a.ts"}' } },
+      ],
+    });
+    s.setStatus('running');
+
+    const savedCount = agent.saveAllNonEmptySessions({ markRunningAs: 'interrupted' });
+    expect(savedCount).toBe(1);
+    // Live memory must remain untouched
+    expect(s.sessionManager.messages).toHaveLength(2);
+
+    // Disk snapshot must have valid paired tool response
+    const snap = loadSessionSnapshot(tmpWs, s.id);
+    expect(snap?.lastState).toBe('interrupted');
+    expect(snap?.messages).toHaveLength(3);
+    expect(snap?.messages[2]).toMatchObject({
+      role: 'tool',
+      tool_call_id: 'tc_dangling',
+      name: 'read_file',
+    });
+  });
+
+  it('respects dynamic QINGMEI_HOME overrides in SkillManager and ContextManager', () => {
+    const globalMdPath = path.join(tmpHome, 'QINGMEI.md');
+    fs.writeFileSync(globalMdPath, 'Custom global rule for test', 'utf-8');
+
+    const ctx = new ContextManager({ workingDirectory: tmpWs, activeModel: model });
+    expect(ctx.readGlobalInstructions()).toBe('Custom global rule for test');
+
+    const skillMgr = new SkillManager();
+    const createdPath = skillMgr.createSkillTemplate('dyn-test-skill', 'Dynamic home test');
+    expect(createdPath.startsWith(tmpHome)).toBe(true);
+    expect(fs.existsSync(createdPath)).toBe(true);
+
+    const reloaded = new SkillManager();
+    expect(reloaded.getSkill('dyn-test-skill')).toBeDefined();
   });
 });

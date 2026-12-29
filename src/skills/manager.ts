@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { SKILLS_DIR } from '../config/defaults.js';
+import { getSkillsDir } from '../config/defaults.js';
 import { Skill } from './types.js';
 import { SkillLoader } from './loader.js';
 
@@ -74,11 +74,12 @@ export class SkillManager {
   }
 
   createSkillTemplate(name: string, description?: string): string {
-    if (!fs.existsSync(SKILLS_DIR)) {
-      fs.mkdirSync(SKILLS_DIR, { recursive: true });
+    const skillsDir = getSkillsDir();
+    if (!fs.existsSync(skillsDir)) {
+      fs.mkdirSync(skillsDir, { recursive: true });
     }
 
-    const skillFolder = path.join(SKILLS_DIR, name);
+    const skillFolder = path.join(skillsDir, name);
     if (!fs.existsSync(skillFolder)) {
       fs.mkdirSync(skillFolder, { recursive: true });
     }

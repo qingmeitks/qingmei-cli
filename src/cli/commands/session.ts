@@ -147,8 +147,16 @@ export async function handleListSessions(
       const isLoaded = activeSessions.some((s) => s.id === snap.id);
       const loadedTag = isLoaded ? chalk.dim(' (open in memory)') : '';
       const nameTag = snap.name ? chalk.cyan(` [${snap.name}]`) : '';
+      const stateTag =
+        snap.lastState === 'interrupted'
+          ? ` ${chalk.yellowBright('[interrupted]')}`
+          : snap.lastState === 'running'
+          ? ` ${chalk.yellowBright('[running]')}`
+          : snap.lastState === 'error'
+          ? ` ${chalk.red('[error]')}`
+          : '';
       const dateStr = formatDateTime24(snap.updatedAt || snap.createdAt);
-      lines.push(`  * ${chalk.yellow(snap.id)}${nameTag}${loadedTag} - ${snap.messageCount} msgs, ~${snap.usedTokens} tokens, ${dateStr}`);
+      lines.push(`  * ${chalk.yellow(snap.id)}${nameTag}${stateTag}${loadedTag} - ${snap.messageCount} msgs, ~${snap.usedTokens} tokens, ${dateStr}`);
     }
   }
 

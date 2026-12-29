@@ -3,7 +3,7 @@ import path from 'path';
 import { ChatMessage } from './llm/types.js';
 import { ModelMetadata, CompactionConfig } from '../config/types.js';
 import { SkillManager } from '../skills/manager.js';
-import { GLOBAL_INSTRUCTIONS_PATH } from '../config/defaults.js';
+import { getGlobalInstructionsPath } from '../config/defaults.js';
 import {
   compactDialogueHistory,
   compactDialogueHistoryWithLLM,
@@ -118,8 +118,9 @@ export class ContextManager {
    */
   readGlobalInstructions(): string | null {
     try {
-      if (fs.existsSync(GLOBAL_INSTRUCTIONS_PATH)) {
-        const content = fs.readFileSync(GLOBAL_INSTRUCTIONS_PATH, 'utf-8').trim();
+      const globalInstructionsPath = getGlobalInstructionsPath();
+      if (fs.existsSync(globalInstructionsPath)) {
+        const content = fs.readFileSync(globalInstructionsPath, 'utf-8').trim();
         return content || null;
       }
       return null;

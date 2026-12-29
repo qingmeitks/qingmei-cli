@@ -15,6 +15,8 @@ import {
   relinkWorkspaceSessions,
   listOrphanWorkspaces,
   pruneWorkspacesByIds,
+  saveSessionSnapshot,
+  appendMissingToolCallResults,
   loadSessionSnapshot,
   deleteSessionSnapshot,
   exportSessionToMarkdown,
@@ -208,12 +210,21 @@ export class MultiSessionPool {
     // Auto-save non-empty snapshot before close (keeps lazy workspace registration intact)
     if (target.sessionManager.messages.length > 0) {
       const usage = target.contextManager.getContextUsage(target.sessionManager.messages);
-      target.sessionManager.save(
-        target.workingDirectory,
-        usage.usedTokens,
-        target.name,
-        wasRunning ? 'interrupted' : 'idle'
-      );
+      const state: SessionSnapshotState = wasRunning ? 'interrupted' : 'idle';
+      if (wasRunning) {
+        const closedMessages = appendMissingToolCallResults(target.sessionManager.messages, 'Interrupted');
+        const snap = target.sessionManager.toSnapshot(
+          target.workingDirectory,
+          usage.usedTokens,
+          target.name,
+          state
+        );
+        snap.messages = closedMessages;
+        snap.messageCount = closedMessages.length;
+        saveSessionSnapshot(snap);
+      } else {
+        target.sessionManager.save(target.workingDirectory, usage.usedTokens, target.name, state);
+      }
     }
 
     this.sessions.delete(target.id);
@@ -290,7 +301,20 @@ export class MultiSessionPool {
         : 'idle';
       try {
         const usage = session.contextManager.getContextUsage(session.sessionManager.messages);
-        session.sessionManager.save(session.workingDirectory, usage.usedTokens, session.name, state);
+        if (session.isRunning && state === 'interrupted') {
+          const closedMessages = appendMissingToolCallResults(session.sessionManager.messages, 'Interrupted');
+          const snap = session.sessionManager.toSnapshot(
+            session.workingDirectory,
+            usage.usedTokens,
+            session.name,
+            state
+          );
+          snap.messages = closedMessages;
+          snap.messageCount = closedMessages.length;
+          saveSessionSnapshot(snap);
+        } else {
+          session.sessionManager.save(session.workingDirectory, usage.usedTokens, session.name, state);
+        }
         savedCount++;
       } catch {
         // Best-effort save during exit/signal handling

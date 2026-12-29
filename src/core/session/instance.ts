@@ -6,7 +6,7 @@ import { ContextManager } from '../context.js';
 import { ModelMetadata, SecurityMode, ThinkingEffort } from '../../config/types.js';
 import { ToolExecutionContext, ConfirmActionDetails } from '../../tools/types.js';
 import { SessionStatus, SessionSummary, SessionInstanceCallbacks } from './types.js';
-import { SessionSnapshotState } from './storage.js';
+import { SessionSnapshotState, appendMissingToolCallResults } from './storage.js';
 import { SessionTracker } from '../stats/tracker.js';
 import { FileChangeTracker } from '../undo.js';
 
@@ -127,36 +127,13 @@ export class SessionInstance {
   }
 
   private closeDanglingToolCalls(reason: string): boolean {
-    const messages = this.sessionManager.messages;
-    if (messages.length === 0) return false;
-
-    const answeredIds = new Set<string>();
-    let idx = messages.length - 1;
-    while (idx >= 0 && messages[idx].role === 'tool') {
-      const tcId = messages[idx].tool_call_id;
-      if (tcId) answeredIds.add(tcId);
-      idx--;
-    }
-
-    if (idx < 0) return false;
-    const candidate = messages[idx];
-    if (candidate.role !== 'assistant' || !candidate.tool_calls || candidate.tool_calls.length === 0) {
+    const closed = appendMissingToolCallResults(this.sessionManager.messages, reason);
+    if (closed.length === this.sessionManager.messages.length) {
       return false;
     }
-
-    let appended = false;
-    for (const tc of candidate.tool_calls) {
-      if (!answeredIds.has(tc.id)) {
-        this.sessionManager.addMessage({
-          role: 'tool',
-          name: tc.function.name,
-          tool_call_id: tc.id,
-          content: `[${reason}]`,
-        });
-        appended = true;
-      }
-    }
-    return appended;
+    this.sessionManager.messages = closed;
+    this.sessionManager.updatedAt = Date.now();
+    return true;
   }
 
   async run(userInput: string, callbacks: SessionInstanceCallbacks = {}): Promise<string> {

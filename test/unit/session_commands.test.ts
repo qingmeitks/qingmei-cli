@@ -4,6 +4,7 @@ import { TuiPrompt } from '../../src/cli/ui/prompt.js';
 import {
   handleNewSession,
   handleSwitchSession,
+  handleListSessions,
   handleRenameSession,
   handleCloseSession,
   handleSaveSession,
@@ -341,6 +342,55 @@ describe('Session Commands & Exit Guard', () => {
       fs.rmSync(isolatedHome, { recursive: true, force: true });
       fs.rmSync(wsEmpty, { recursive: true, force: true });
       fs.rmSync(wsNonEmpty, { recursive: true, force: true });
+    }
+  });
+
+  it('should display [interrupted] and [running] state badges in /sessions output', async () => {
+    const prevHome = process.env.QINGMEI_HOME;
+    const isolatedHome = fs.mkdtempSync(path.join(os.tmpdir(), 'qingmei-list-state-home-'));
+    const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'qingmei-list-state-ws-'));
+
+    try {
+      process.env.QINGMEI_HOME = isolatedHome;
+      clearWorkspaceIndexCache();
+
+      const agent = new QingmeiAgent({
+        workingDirectory: ws,
+        securityMode: 'interactive',
+        llmClient: mockLLMClient,
+        activeModel: model,
+      });
+      const prompt = new TuiPrompt({
+        mode: 'interactive',
+        model,
+        cwd: ws,
+      });
+      const historyLines: string[] = [];
+      prompt.addHistory = vi.fn((entry: string | string[]) => {
+        if (Array.isArray(entry)) historyLines.push(...entry);
+        else historyLines.push(entry);
+      });
+
+      agent.session.addMessage({ role: 'user', content: 'interrupted task' });
+      agent.saveActiveSession('snap-int', 'interrupted');
+      await handleNewSession('snap-run', agent, prompt);
+      agent.session.addMessage({ role: 'user', content: 'running task' });
+      agent.saveActiveSession('snap-run', 'running');
+
+      historyLines.length = 0;
+      await handleListSessions(agent, prompt);
+      const output = historyLines.join('\n');
+      expect(output).toContain('[interrupted]');
+      expect(output).toContain('[running]');
+    } finally {
+      clearWorkspaceIndexCache();
+      if (prevHome === undefined) {
+        delete process.env.QINGMEI_HOME;
+      } else {
+        process.env.QINGMEI_HOME = prevHome;
+      }
+      fs.rmSync(isolatedHome, { recursive: true, force: true });
+      fs.rmSync(ws, { recursive: true, force: true });
     }
   });
 });

@@ -74,20 +74,36 @@ export function registerProcessExitGuards(agent: QingmeiAgent): () => void {
     process.exit(129);
   };
 
+  const onSigInt = () => {
+    flushAndRestoreTerminal();
+    process.exit(130);
+  };
+
   const onUncaughtException = (err: Error) => {
     flushAndRestoreTerminal();
     console.error(chalk.red(`\nFatal error: ${err?.message || String(err)}`));
     process.exit(1);
   };
 
+  const onUnhandledRejection = (reason: unknown) => {
+    flushAndRestoreTerminal();
+    const message = reason instanceof Error ? reason.message : String(reason);
+    console.error(chalk.red(`\nUnhandled rejection: ${message}`));
+    process.exit(1);
+  };
+
   process.on('SIGTERM', onSigTerm);
   process.on('SIGHUP', onSigHup);
+  process.on('SIGINT', onSigInt);
   process.on('uncaughtException', onUncaughtException);
+  process.on('unhandledRejection', onUnhandledRejection);
 
   return () => {
     process.removeListener('SIGTERM', onSigTerm);
     process.removeListener('SIGHUP', onSigHup);
+    process.removeListener('SIGINT', onSigInt);
     process.removeListener('uncaughtException', onUncaughtException);
+    process.removeListener('unhandledRejection', onUnhandledRejection);
   };
 }
 
