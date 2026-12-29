@@ -148,24 +148,20 @@ export function findMatchingSnapshot(snapshots: SessionSnapshot[], query: string
 
 export function loadSessionSnapshot(cwd: string, sessionIdOrQuery: string): SessionSnapshot | null {
   const dir = getWorkspaceSessionDir(cwd);
-  let filePath = path.join(dir, `${sessionIdOrQuery}.json`);
+  const directPath = path.join(dir, `${sessionIdOrQuery}.json`);
 
-  if (!fs.existsSync(filePath)) {
-    const all = listSessionSnapshots(cwd);
-    const found = findMatchingSnapshot(all, sessionIdOrQuery);
-    if (found) {
-      filePath = path.join(dir, `${found.id}.json`);
-    } else {
+  if (fs.existsSync(directPath)) {
+    try {
+      const content = fs.readFileSync(directPath, 'utf-8');
+      return JSON.parse(content) as SessionSnapshot;
+    } catch {
       return null;
     }
   }
 
-  try {
-    const content = fs.readFileSync(filePath, 'utf-8');
-    return JSON.parse(content) as SessionSnapshot;
-  } catch {
-    return null;
-  }
+  // Fallback already reads and parses all snapshots in `dir`, so return directly
+  const all = listSessionSnapshots(cwd);
+  return findMatchingSnapshot(all, sessionIdOrQuery) || null;
 }
 
 function countJsonSnapshotsInDir(dirPath: string): number {
@@ -276,7 +272,10 @@ export function relinkWorkspaceSessions(
 
   const sessionsDir = getSessionsDir();
   const sourceDir = path.join(sessionsDir, sourceRec.id);
-  const targetDir = ensureWorkspaceSessionDir(targetCwd);
+  const targetDir = path.join(sessionsDir, targetRec.id);
+  if (!fs.existsSync(targetDir)) {
+    fs.mkdirSync(targetDir, { recursive: true });
+  }
 
   let movedCount = 0;
   let skippedCount = 0;
@@ -358,13 +357,13 @@ export function pruneWorkspacesByIds(
     : undefined;
 
   const uniqueIds = Array.from(new Set(workspaceIds));
+  const indexedMap = new Map(listIndexedWorkspaces().map((rec) => [rec.id, rec]));
   const prunedIds: string[] = [];
   let deletedSnapshotCount = 0;
 
   for (const id of uniqueIds) {
     if (id === currentId) continue;
-    const rec = getIndexedWorkspaceById(id);
-    if (!rec) continue;
+    if (!indexedMap.has(id)) continue;
 
     const dir = path.join(sessionsDir, id);
     deletedSnapshotCount += countJsonSnapshotsInDir(dir);

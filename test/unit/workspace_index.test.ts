@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
@@ -14,6 +14,7 @@ import {
 import {
   SessionSnapshot,
   saveSessionSnapshot,
+  loadSessionSnapshot,
   listSessionSnapshots,
   listAllSessionSnapshots,
   listOrphanWorkspaces,
@@ -69,6 +70,7 @@ describe('Resilient Workspace Index & Legacy Adoption', () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     clearWorkspaceIndexCache();
     if (prevQingmeiHome === undefined) {
       delete process.env.QINGMEI_HOME;
@@ -333,5 +335,86 @@ describe('Resilient Workspace Index & Legacy Adoption', () => {
     expect(remainingAll.some((s) => s.workspaceId === liveOtherId)).toBe(true);
     expect(remainingAll.some((s) => s.workspaceId === activeId)).toBe(true);
     expect(remainingAll.some((s) => s.workspaceId === orphan2Entry.id)).toBe(false);
+  });
+
+  it('caches resolved workspaces before realpathSync and negatively caches unregistered reads', () => {
+    const dirA = path.join(tmpRoot, 'cached-project');
+    const emptyDir = path.join(tmpRoot, 'unregistered-empty');
+    fs.mkdirSync(dirA, { recursive: true });
+    fs.mkdirSync(emptyDir, { recursive: true });
+
+    saveSessionSnapshot(makeSnapshot('sess_cache_1', dirA));
+
+    const readFileSpy = vi.spyOn(fs, 'readFileSync');
+    const realpathSpy = vi.spyOn(fs, 'realpathSync');
+    const readdirSpy = vi.spyOn(fs, 'readdirSync');
+
+    // Positive cache hit skips realpathSync and workspaces.json reads
+    expect(resolveWorkspace(dirA, { createIfMissing: false })).not.toBeNull();
+    readFileSpy.mockClear();
+    realpathSpy.mockClear();
+    readdirSpy.mockClear();
+
+    for (let i = 0; i < 3; i++) {
+      expect(resolveWorkspace(dirA, { createIfMissing: false })).not.toBeNull();
+    }
+    const indexReadsPos = readFileSpy.mock.calls.filter((c) =>
+      String(c[0]).endsWith('workspaces.json')
+    ).length;
+    expect(indexReadsPos).toBe(0);
+    expect(realpathSpy).not.toHaveBeenCalled();
+
+    // Negative cache hit skips realpathSync, readdirSync, and workspaces.json reads
+    expect(resolveWorkspace(emptyDir, { createIfMissing: false })).toBeNull();
+    readFileSpy.mockClear();
+    realpathSpy.mockClear();
+    readdirSpy.mockClear();
+
+    expect(resolveWorkspace(emptyDir, { createIfMissing: false })).toBeNull();
+    const indexReadsNeg = readFileSpy.mock.calls.filter((c) =>
+      String(c[0]).endsWith('workspaces.json')
+    ).length;
+    expect(indexReadsNeg).toBe(0);
+    expect(realpathSpy).not.toHaveBeenCalled();
+    expect(readdirSpy).not.toHaveBeenCalled();
+  });
+
+  it('reads matched snapshot file only once in loadSessionSnapshot by name', () => {
+    const dir = path.join(tmpRoot, 'single-read-project');
+    fs.mkdirSync(dir, { recursive: true });
+    saveSessionSnapshot(makeSnapshot('sess_single_read', dir, { name: 'alias-read' }));
+
+    const readFileSpy = vi.spyOn(fs, 'readFileSync');
+    const loaded = loadSessionSnapshot(dir, 'alias-read');
+    expect(loaded?.id).toBe('sess_single_read');
+
+    const snapshotReads = readFileSpy.mock.calls.filter((c) =>
+      String(c[0]).endsWith('sess_single_read.json')
+    ).length;
+    expect(snapshotReads).toBe(1);
+  });
+
+  it('avoids N+1 workspaces.json reads in pruneWorkspacesByIds', () => {
+    const orphanIds: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      const d = path.join(tmpRoot, `bulk-orphan-${i}`);
+      fs.mkdirSync(d, { recursive: true });
+      saveSessionSnapshot(makeSnapshot(`sess_bulk_${i}`, d));
+      const resolved = resolveWorkspace(d, { createIfMissing: false })!;
+      orphanIds.push(resolved.record.id);
+      fs.rmSync(d, { recursive: true, force: true });
+    }
+
+    clearWorkspaceIndexCache();
+    const readFileSpy = vi.spyOn(fs, 'readFileSync');
+    const res = pruneWorkspacesByIds(orphanIds);
+    expect(res.prunedCount).toBe(5);
+    expect(res.deletedSnapshotCount).toBe(5);
+
+    const indexReads = readFileSpy.mock.calls.filter((c) =>
+      String(c[0]).endsWith('workspaces.json')
+    ).length;
+    // 1 cached read for listing + 1 bypassed read inside removeWorkspacesFromIndex
+    expect(indexReads).toBeLessThanOrEqual(2);
   });
 });

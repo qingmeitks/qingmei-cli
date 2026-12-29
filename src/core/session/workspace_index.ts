@@ -46,17 +46,21 @@ export interface WorkspaceSummaryEntry {
 }
 
 interface CacheEntry {
-  record: WorkspaceRecord;
+  record: WorkspaceRecord | null;
+  rootPath: string;
   indexMtimeMs: number;
+  sessionsDirMtimeMs?: number;
 }
 
 const INDEX_FILE_NAME = 'workspaces.json';
 const BIRTHTIME_TOLERANCE_MS = 1000;
 
 const resolutionCache = new Map<string, CacheEntry>();
+let parsedIndexCache: { sessionsDir: string; mtimeMs: number; index: WorkspaceIndex } | null = null;
 
 export function clearWorkspaceIndexCache(): void {
   resolutionCache.clear();
+  parsedIndexCache = null;
 }
 
 export function computeLegacyWorkspaceHash(cwd: string): string {
@@ -235,22 +239,39 @@ function createEmptyIndex(): WorkspaceIndex {
   };
 }
 
-function getIndexMtimeMs(sessionsDir: string): number {
+function getDirMtimeMs(dirPath: string): number {
   try {
-    return fs.statSync(getWorkspaceIndexPath(sessionsDir)).mtimeMs;
+    return fs.statSync(dirPath).mtimeMs;
   } catch {
     return -1;
   }
+}
+
+function getIndexMtimeMs(sessionsDir: string): number {
+  return getDirMtimeMs(getWorkspaceIndexPath(sessionsDir));
 }
 
 function isPlainObject(value: unknown): value is Record<string, any> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function readRawIndex(sessionsDir: string): WorkspaceIndex | null {
+function readRawIndex(sessionsDir: string, options: { bypassCache?: boolean } = {}): WorkspaceIndex | null {
   const indexPath = getWorkspaceIndexPath(sessionsDir);
-  if (!fs.existsSync(indexPath)) {
+  const currentMtime = getDirMtimeMs(indexPath);
+  if (currentMtime === -1) {
+    if (parsedIndexCache && parsedIndexCache.sessionsDir === sessionsDir) {
+      parsedIndexCache = null;
+    }
     return null;
+  }
+
+  if (
+    !options.bypassCache &&
+    parsedIndexCache &&
+    parsedIndexCache.sessionsDir === sessionsDir &&
+    parsedIndexCache.mtimeMs === currentMtime
+  ) {
+    return parsedIndexCache.index;
   }
 
   try {
@@ -264,7 +285,15 @@ function readRawIndex(sessionsDir: string): WorkspaceIndex | null {
     ) {
       return null;
     }
-    return parsed as WorkspaceIndex;
+    const index = parsed as WorkspaceIndex;
+    if (!options.bypassCache) {
+      parsedIndexCache = {
+        sessionsDir,
+        mtimeMs: currentMtime,
+        index,
+      };
+    }
+    return index;
   } catch {
     return null;
   }
@@ -336,8 +365,11 @@ function readNewestLegacySnapshotMeta(dirPath: string): LegacyScanResult | null 
  * perform a single read-only scan of existing session subdirectories and
  * adopt them in-place WITHOUT renaming directories or rewriting snapshots.
  */
-function bootstrapLegacyWorkspacesIfNeeded(sessionsDir: string): WorkspaceIndex {
-  const existing = readRawIndex(sessionsDir);
+function bootstrapLegacyWorkspacesIfNeeded(
+  sessionsDir: string,
+  options: { bypassCache?: boolean } = {}
+): WorkspaceIndex {
+  const existing = readRawIndex(sessionsDir, options);
   if (existing) return existing;
 
   const index = createEmptyIndex();
@@ -429,7 +461,7 @@ function mutateWorkspaceIndex<T>(
   sessionsDir: string,
   mutator: (index: WorkspaceIndex) => { changed: boolean; result: T }
 ): T {
-  const latest = bootstrapLegacyWorkspacesIfNeeded(sessionsDir);
+  const latest = bootstrapLegacyWorkspacesIfNeeded(sessionsDir, { bypassCache: true });
   const { changed, result } = mutator(latest);
   if (changed) {
     writeRawIndex(sessionsDir, latest);
@@ -437,11 +469,26 @@ function mutateWorkspaceIndex<T>(
   return result;
 }
 
-function setCache(sessionsDir: string, rootPath: string, record: WorkspaceRecord): void {
-  const cacheKey = `${sessionsDir}\0${rootPath}`;
+function setPositiveCache(
+  cacheKey: string,
+  sessionsDir: string,
+  rootPath: string,
+  record: WorkspaceRecord
+): void {
   resolutionCache.set(cacheKey, {
     record: { ...record },
+    rootPath,
     indexMtimeMs: getIndexMtimeMs(sessionsDir),
+  });
+}
+
+function setNegativeCache(cacheKey: string, sessionsDir: string, rootPath: string): void {
+  const indexMtimeMs = getIndexMtimeMs(sessionsDir);
+  resolutionCache.set(cacheKey, {
+    record: null,
+    rootPath,
+    indexMtimeMs,
+    sessionsDirMtimeMs: indexMtimeMs === -1 ? getDirMtimeMs(sessionsDir) : undefined,
   });
 }
 
@@ -492,19 +539,28 @@ export function resolveWorkspace(
 ): WorkspaceResolutionResult | null {
   const createIfMissing = Boolean(options.createIfMissing);
   const sessionsDir = getSessionsDir();
-  const rootPath = resolveWorkspaceRoot(cwd);
-  const cacheKey = `${sessionsDir}\0${rootPath}`;
+  const rawCwdKey = `${sessionsDir}\0${path.resolve(cwd)}`;
 
-  // Fast process-local cache hit
-  const cached = resolutionCache.get(cacheKey);
-  if (cached && cached.indexMtimeMs === getIndexMtimeMs(sessionsDir)) {
-    const needsInodeRefresh =
-      createIfMissing && !isValidInode(cached.record) && fs.existsSync(rootPath);
-    if (!needsInodeRefresh) {
-      return { record: cached.record };
+  // Fast process-local cache hit BEFORE running realpathSync / upward `.git` walks
+  const cached = resolutionCache.get(rawCwdKey);
+  if (cached) {
+    const currentIndexMtime = getIndexMtimeMs(sessionsDir);
+    if (cached.indexMtimeMs === currentIndexMtime) {
+      if (cached.record !== null) {
+        const needsInodeRefresh =
+          createIfMissing && !isValidInode(cached.record) && fs.existsSync(cached.rootPath);
+        if (!needsInodeRefresh) {
+          return { record: cached.record };
+        }
+      } else if (!createIfMissing) {
+        if (currentIndexMtime !== -1 || getDirMtimeMs(sessionsDir) === cached.sessionsDirMtimeMs) {
+          return null;
+        }
+      }
     }
   }
 
+  const rootPath = resolveWorkspaceRoot(cwd);
   const index = bootstrapLegacyWorkspacesIfNeeded(sessionsDir);
 
   // Step 1: O(1) exact rootPath lookup
@@ -539,7 +595,7 @@ export function resolveWorkspace(
         });
       }
     }
-    setCache(sessionsDir, rootPath, rec);
+    setPositiveCache(rawCwdKey, sessionsDir, rootPath, rec);
     return { record: rec };
   }
 
@@ -589,12 +645,13 @@ export function resolveWorkspace(
       return { changed: true, result: record };
     });
 
-    setCache(sessionsDir, rootPath, adopted);
+    setPositiveCache(rawCwdKey, sessionsDir, rootPath, adopted);
     return { record: adopted, adoptedLegacy: true };
   }
 
   // Step 3: O(1) inode auto-rebind with triple anti-false-positive guard
-  if (fs.existsSync(rootPath)) {
+  const rootPathExists = fs.existsSync(rootPath);
+  if (rootPathExists) {
     const identity = getDirIdentity(rootPath);
     if (isValidInode(identity)) {
       const inodeKey = makeInodeKey(identity!.dev, identity!.ino);
@@ -632,7 +689,7 @@ export function resolveWorkspace(
           });
 
           if (rebound) {
-            setCache(sessionsDir, rootPath, rebound.record);
+            setPositiveCache(rawCwdKey, sessionsDir, rootPath, rebound.record);
             return rebound;
           }
         }
@@ -642,12 +699,14 @@ export function resolveWorkspace(
 
   // Step 4: Lazy registration — do NOT write anything for read-only lookups
   if (!createIfMissing) {
+    if (rootPathExists) {
+      setNegativeCache(rawCwdKey, sessionsDir, rootPath);
+    }
     return null;
   }
 
-  const pathExists = fs.existsSync(rootPath);
-  const identity = pathExists ? getDirIdentity(rootPath) : null;
-  const gitFingerprint = pathExists ? getGitFingerprint(rootPath) : undefined;
+  const identity = rootPathExists ? getDirIdentity(rootPath) : null;
+  const gitFingerprint = rootPathExists ? getGitFingerprint(rootPath) : undefined;
 
   const created = mutateWorkspaceIndex(sessionsDir, (latest) => {
     const existingId = latest.byPath[rootPath];
@@ -681,7 +740,7 @@ export function resolveWorkspace(
     return { changed: true, result: record };
   });
 
-  setCache(sessionsDir, rootPath, created);
+  setPositiveCache(rawCwdKey, sessionsDir, rootPath, created);
   return { record: created };
 }
 

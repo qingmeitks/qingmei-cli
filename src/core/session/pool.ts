@@ -203,9 +203,11 @@ export class MultiSessionPool {
     if (!target) return null;
 
     target.abort();
-    // Auto-save snapshot before close
-    const usage = target.contextManager.getContextUsage(target.sessionManager.messages);
-    target.sessionManager.save(target.workingDirectory, usage.usedTokens, target.name);
+    // Auto-save non-empty snapshot before close (keeps lazy workspace registration intact)
+    if (target.sessionManager.messages.length > 0) {
+      const usage = target.contextManager.getContextUsage(target.sessionManager.messages);
+      target.sessionManager.save(target.workingDirectory, usage.usedTokens, target.name);
+    }
 
     this.sessions.delete(target.id);
 

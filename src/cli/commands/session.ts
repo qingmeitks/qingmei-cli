@@ -294,10 +294,11 @@ export async function handleResumeSession(
     return;
   }
 
-  const savedSnapshots = agent.pool.listSavedSnapshots();
   let targetId = idArg?.trim();
+  let snapshot: SessionSnapshot | null = null;
 
   if (!targetId) {
+    const savedSnapshots = agent.pool.listSavedSnapshots();
     if (savedSnapshots.length === 0) {
       tuiPrompt.addHistory(chalk.yellow('! No saved session snapshots found to resume.'));
       tuiPrompt.addHistory('');
@@ -321,9 +322,11 @@ export async function handleResumeSession(
 
     if (!choice) return;
     targetId = choice;
+    snapshot = savedSnapshots.find((s) => s.id === choice) || null;
+  } else {
+    snapshot = loadSessionSnapshot(agent.workingDirectory, targetId);
   }
 
-  const snapshot = loadSessionSnapshot(agent.workingDirectory, targetId);
   const session = snapshot ? agent.pool.resumeSessionFromSnapshotObject(snapshot) : null;
   if (session && snapshot) {
     applySwitchedSessionToTui(session, agent, tuiPrompt);
@@ -657,8 +660,10 @@ export async function handleQuitWithRunningGuard(
   const runningSessions = agent.pool.getRunningSessions();
 
   if (runningSessions.length === 0) {
-    // Save active session and allow exit
-    agent.saveActiveSession();
+    // Save active session only if non-empty (keeps lazy workspace registration intact)
+    if (agent.session.messages.length > 0) {
+      agent.saveActiveSession();
+    }
     return true; // proceed to exit
   }
 
@@ -675,7 +680,9 @@ export async function handleQuitWithRunningGuard(
 
   if (confirmed) {
     agent.pool.terminateAll();
-    agent.saveActiveSession();
+    if (agent.session.messages.length > 0) {
+      agent.saveActiveSession();
+    }
     return true; // proceed to exit
   }
 

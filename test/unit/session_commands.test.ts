@@ -13,7 +13,7 @@ import {
   handleDeleteSession,
   handleQuitWithRunningGuard,
 } from '../../src/cli/commands/session.js';
-import { clearWorkspaceIndexCache } from '../../src/core/session/workspace_index.js';
+import { clearWorkspaceIndexCache, getWorkspaceIndexPath } from '../../src/core/session/workspace_index.js';
 import { resolveCanonicalPath } from '../../src/core/security/trust.js';
 import { LLMClient } from '../../src/core/llm/client.js';
 import { getModelMetadata } from '../../src/config/loader.js';
@@ -285,6 +285,62 @@ describe('Session Commands & Exit Guard', () => {
       fs.rmSync(wsOrphan1, { recursive: true, force: true });
       fs.rmSync(wsOrphan2, { recursive: true, force: true });
       fs.rmSync(wsLive, { recursive: true, force: true });
+    }
+  });
+
+  it('should skip auto-save on empty sessions during close and exit while saving non-empty sessions', async () => {
+    const prevHome = process.env.QINGMEI_HOME;
+    const isolatedHome = fs.mkdtempSync(path.join(os.tmpdir(), 'qingmei-empty-save-home-'));
+    const wsEmpty = fs.mkdtempSync(path.join(os.tmpdir(), 'qingmei-empty-ws-'));
+    const wsNonEmpty = fs.mkdtempSync(path.join(os.tmpdir(), 'qingmei-nonempty-ws-'));
+
+    try {
+      process.env.QINGMEI_HOME = isolatedHome;
+      clearWorkspaceIndexCache();
+
+      const emptyAgent = new QingmeiAgent({
+        workingDirectory: wsEmpty,
+        securityMode: 'interactive',
+        llmClient: mockLLMClient,
+        activeModel: model,
+      });
+      const emptyPrompt = new TuiPrompt({
+        mode: 'interactive',
+        model,
+        cwd: wsEmpty,
+      });
+
+      emptyAgent.pool.closeSession();
+      const canExit = await handleQuitWithRunningGuard(emptyAgent, emptyPrompt);
+      expect(canExit).toBe(true);
+      expect(fs.existsSync(getWorkspaceIndexPath())).toBe(false);
+      expect(emptyAgent.pool.listSavedSnapshots()).toHaveLength(0);
+
+      const activeAgent = new QingmeiAgent({
+        workingDirectory: wsNonEmpty,
+        securityMode: 'interactive',
+        llmClient: mockLLMClient,
+        activeModel: model,
+      });
+      const activePrompt = new TuiPrompt({
+        mode: 'interactive',
+        model,
+        cwd: wsNonEmpty,
+      });
+      activeAgent.session.addMessage({ role: 'user', content: 'Actual conversation' });
+      expect(await handleQuitWithRunningGuard(activeAgent, activePrompt)).toBe(true);
+      expect(fs.existsSync(getWorkspaceIndexPath())).toBe(true);
+      expect(activeAgent.pool.listSavedSnapshots()).toHaveLength(1);
+    } finally {
+      clearWorkspaceIndexCache();
+      if (prevHome === undefined) {
+        delete process.env.QINGMEI_HOME;
+      } else {
+        process.env.QINGMEI_HOME = prevHome;
+      }
+      fs.rmSync(isolatedHome, { recursive: true, force: true });
+      fs.rmSync(wsEmpty, { recursive: true, force: true });
+      fs.rmSync(wsNonEmpty, { recursive: true, force: true });
     }
   });
 });
