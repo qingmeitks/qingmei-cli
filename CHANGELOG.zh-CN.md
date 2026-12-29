@@ -12,6 +12,39 @@
 
 ---
 
+## [0.1.6] - 2026-12-29
+
+### 新增特性 (Added)
+- **弹性工作区会话索引与旧版无损原地纳管**：
+  - 新增 `src/core/session/workspace_index.ts`，维护 `<QINGMEI_HOME>/sessions/workspaces.json` 双哈希索引（`byPath` + `byInode`，基于 `bigint` stat 存十进制字符串防 64 位精度截断），实现常规打开与同盘目录移动/重命名的 O(1) 自动追随。
+  - 引入三重防误绑校验（旧路径已消失、`birthtimeMs` 差值 ≤ 1000ms、零子进程读取 `.git/config` `origin` 指纹不冲突），并自动跳过 `dev=0`/`ino=0` 虚拟/网络文件系统。
+  - 基于最近 `.git` 目录（clone）或 pointer 文件（worktree）划定副本根，确保同一仓库多份 clone 与多个 worktree 严格隔离，同时同副本内根目录与子目录共享会话。
+  - 实现首次升级一次性只读扫描原地纳管：保留原 `<16位hash>` 目录与 `sess_*.json` 文件原封不动，冲突条目全部保留不丢失，支持 100% 无损回退旧版本。
+- **REPL 跨工作区恢复与孤儿工作区管理命令**：
+  - 扩展 `/resume --all` 支持跨工作区浏览并恢复会话，孤儿路径标注 `[missing]` 置顶，发生路径迁移时在提示中注明来源路径。
+  - 新增 `/sessions relink` 交互式合并其他/孤儿工作区快照至当前目录（同 ID 冲突保留 `updatedAt` 较新者）并清理旧索引项。
+  - 新增 `/sessions prune` 强制采用多选弹窗展示完整原路径并二次确认，防止误删暂时未挂载的外接盘项目会话。
+- **统一动态 `QINGMEI_HOME` 路径解析**：
+  - 在 `src/config/defaults.ts` 新增 `getSessionsDir()`、`getSkillsDir()`、`getExportDir()`、`getGlobalInstructionsPath()`，并更新 `ensureQingmeiEnvironment()` 与会话存储/导出路径，确保 `QINGMEI_HOME` 覆盖全局生效（支持按需 `QINGMEI_HOME=./.qingmei`）。
+- **中断检查点、异常退出兜底与启动恢复提示**：
+  - `SessionSnapshot` 与 `SessionManager` 新增可选字段 `lastState?: 'idle' | 'running' | 'interrupted' | 'error'`（100% 向后兼容旧快照）。
+  - `SessionInstance.run()` 新增 Step 级原子检查点：收到用户输入与每批 ReAct 工具结果回填后落盘为 `'running'`，正常结束落盘为 `'idle'`，取消或报错时自动闭合悬空 `tool_calls` 并落盘为 `'interrupted'` / `'error'`。
+  - 新增 `MultiSessionPool.saveAllNonEmptySessions()` 与 REPL 异常信号兜底（`SIGTERM`、`SIGHUP`、`uncaughtException`），退出时统一保存所有非空活跃/后台会话并恢复终端 Raw Mode 与光标；`/exit` 同步改为保存全部非空会话。
+  - 新增轻量 `getLatestSessionSnapshot()` / `findRecentInterruptedSnapshot()`，启动时默认开启干净新会话，仅当工作区最新快照为 24 小时内的 `'running'` 或 `'interrupted'` 时输出一行非侵入恢复提示。
+
+### 优化与修复 (Changed & Fixed)
+- **磁盘读写与缓存优化**：
+  - 将 `resolutionCache` 查表前置至 `resolveWorkspaceRoot(cwd)` 之前，缓存命中时跳过重复 `realpathSync` 与向上遍历 `.git`。
+  - 新增基于 `mtimeMs` 校验的单槽只读 `parsedIndexCache`，同时 `mutateWorkspaceIndex` 写入前仍强制 `{ bypassCache: true }` 读盘保障多终端并发安全。
+  - 为已存在但未登记的目录增加只读负缓存，避免重复穿透扫描。
+  - 消除 `loadSessionSnapshot`（按别名回退）与 `handleResumeSession`（交互选择及指定 ID）中的同一快照二次读盘与解析。
+  - 消除 `pruneWorkspacesByIds` 的 N+1 读索引与 `relinkWorkspaceSessions` 的重复 `resolveWorkspace` 调用。
+  - `closeSession()` 与 `/exit` 退出守卫对空会话（`messages.length === 0`）跳过自动落盘，守住惰性登记原则（显式 `/save` 不受影响）。
+- **文档与版本同步**：
+  - 同步更新 `DESIGN.zh-CN.md`、`DESIGN.md`、`README.zh-CN.md` 与 `README.md` 中的存储结构与命令说明；同步 CLI 版本号至 `0.1.6`。
+
+---
+
 ## [0.1.5] - 2026-12-17
 
 ### 新增特性 (Added)

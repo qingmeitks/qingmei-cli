@@ -115,8 +115,10 @@ Qingmei CLI features a decoupled, layered architecture divided into: **Terminal 
 
 Unlike traditional CLI tools that lock the terminal while executing long-running tasks, Qingmei implements an in-memory parallel session pool:
 
-1. **Flat Storage & Memory Isolation**:
-   - Snapshot location: `~/.qingmei/sessions/<ws-hash>/<sessionId>.json`, persisted via **atomic temp-file + `rename`** to prevent corruption on unexpected exit.
+1. **Flat Storage & Resilient Workspace Isolation**:
+   - Snapshot location: `<QINGMEI_HOME>/sessions/<workspace-id>/<sessionId>.json` (default `~/.qingmei/sessions/`), backed by the dual-hash index `workspaces.json` for O(1) path lookup and same-filesystem inode auto-rebind, persisted via **atomic temp-file + `rename`** to prevent corruption on unexpected exit.
+   - Copy-root boundary uses the nearest `.git` directory or worktree `.git` pointer file so separate clones and worktrees stay strictly isolated while subdirectories inside the same copy share sessions.
+   - Legacy `<16-char-hash>` directories are **adopted in-place without renaming or rewriting**, enabling 100% lossless rollback.
    - Each workspace maps to multiple flat sessions without hierarchical nesting.
    - Each `SessionInstance` encapsulates its own conversation history, viewport buffer, draft input, and an independent `AbortController` propagated down to tools (`run_command`, `grep_search`, `fetch_url`).
    - Shared `ToolDispatcher` enforces a **per-file canonical async mutex** so concurrent sessions mutating the same file serialize safely while mutations to distinct files execute concurrently.
@@ -127,11 +129,11 @@ Unlike traditional CLI tools that lock the terminal while executing long-running
 3. **Full-Word Direct Command Set (Zero Short-Flags)**:
    - `/new [name]`: Create and switch to a new session.
    - `/switch [id]`: Switch session (interactive selector modal or cycle with `Tab` on empty line).
-   - `/sessions`: List all in-memory sessions and disk snapshots.
+   - `/sessions [relink|prune]`: List in-memory sessions and disk snapshots, or relink/prune workspaces.
    - `/rename [name]`: Rename the active session.
    - `/close [id]`: Close and release memory (smooth fallback to adjacent session).
    - `/save [name]`: Persist snapshot to disk.
-   - `/resume [id]`: Restore session snapshot from disk.
+   - `/resume [id|--all]`: Restore session snapshot from disk (`--all` searches across all workspaces with `[missing]` orphan badges).
    - `/delete [id]`: Delete snapshot files (supports multi-selection modal and `/delete all`).
    - `/export [id]`: Export session conversation to Markdown report.
 
@@ -282,7 +284,7 @@ sequenceDiagram
 
 ## 5. Storage Layout (Zero Workspace Pollution)
 
-All persistent files reside within `~/.qingmei/`:
+All persistent files reside within `<QINGMEI_HOME>` (default `~/.qingmei/`, overridable via the `QINGMEI_HOME` environment variable):
 
 ```text
 ~/.qingmei/
@@ -290,14 +292,27 @@ All persistent files reside within `~/.qingmei/`:
 ├── mcp.json               # MCP server definitions
 ├── QINGMEI.md             # Global user instructions
 ├── sessions/              # Flat session snapshot repository
-│   └── <workspace-hash>/  # Isolated per workspace
-│       ├── sess_xxxx.json # Context memory and state
-│       └── sess_yyyy.json
+│   ├── workspaces.json    # Dual-hash workspace index (byPath + byInode, atomic write)
+│   ├── <name>_<8hex>/     # Stable readable ID for newly created workspaces
+│   │   ├── sess_xxxx.json # Context memory and state
+│   │   └── sess_yyyy.json
+│   └── <legacy-16-hash>/  # Legacy dirs kept in-place and adopted losslessly
 ├── export/                # Markdown session reports
 └── skills/                # Global skills registry (SKILL.md)
     └── <skill-name>/
         └── SKILL.md
 ```
+
+**Resilient Workspace Indexing & Migration**:
+- **Per-copy isolation**: Resolves `rootPath` by walking upward to the nearest `.git` entry (clone directory or worktree pointer file), keeping multiple clones and worktrees strictly isolated while unifying root and subdirectories within the same copy.
+- **O(1) lookup & same-filesystem auto-rebind**: Normal launches hit `byPath[rootPath]` in O(1). On path miss, `byInode["dev:ino"]` (using `bigint` stat) auto-rebinds moved/renamed directories in O(1) only after passing three anti-false-positive guards: (1) old path no longer exists, (2) `birthtimeMs` matches within 1000ms to prevent inode-reuse collisions, and (3) optional zero-subprocess `gitFingerprint` (`.git/config` `origin` URL) does not conflict. Filesystems reporting `dev=0` or `ino=0` safely skip inode matching.
+- **Lazy registration**: Directories and `workspaces.json` entries are created only when saving the first snapshot; read-only queries never pollute the index.
+- **Lossless legacy compatibility**: On first upgrade (when `workspaces.json` is absent), a single read-only scan adopts existing directories in-place without moving directories or rewriting `sess_*.json` files. Root/subdir collisions preserve all records so nothing is lost and rollback remains seamless.
+- **REPL recovery & cleanup**: Cross-device moves and orphan management stay inside the REPL (`/resume --all`, `/sessions relink`, and `/sessions prune` with mandatory multiselect showing full paths + confirmation modal to protect unmounted external drives).
+- **Crash checkpoints & non-invasive recovery**:
+  - `SessionSnapshot` carries an optional `lastState` (`'idle' | 'running' | 'interrupted' | 'error'`, backwards compatible): `SessionInstance.run()` atomically checkpoints `'running'` on user message and after each ReAct tool batch, `'idle'` on completion, and closes dangling `tool_calls` before saving `'interrupted'` or `'error'` on abort/failure.
+  - `MultiSessionPool.saveAllNonEmptySessions()` persists all non-empty sessions (including background sessions, skipping empty ones) on `/exit` and abnormal exit hooks (`SIGTERM`, `SIGHUP`, `uncaughtException`) while restoring terminal raw mode and cursor visibility.
+  - On REPL startup, Qingmei always opens a clean new session and inspects only the single newest snapshot by `mtime`; if it is a `'running'` or `'interrupted'` session within 24 hours, a non-invasive single-line notice suggests `/resume <id>`.
 
 ---
 

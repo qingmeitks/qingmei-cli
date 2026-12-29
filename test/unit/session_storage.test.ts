@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
@@ -14,13 +14,33 @@ import {
   formatDateTime24,
   SessionSnapshot,
 } from '../../src/core/session/storage.js';
+import { clearWorkspaceIndexCache } from '../../src/core/session/workspace_index.js';
 import { SessionManager } from '../../src/core/session.js';
 import { QingmeiAgent } from '../../src/core/agent.js';
 import { LLMClient } from '../../src/core/llm/client.js';
 import { getModelMetadata } from '../../src/config/loader.js';
-import { EXPORT_DIR } from '../../src/config/defaults.js';
+import { getExportDir } from '../../src/config/defaults.js';
 
 describe('Session Persistence & Archival Storage Engine', () => {
+  let prevHome: string | undefined;
+  let tmpHome: string;
+
+  beforeEach(() => {
+    prevHome = process.env.QINGMEI_HOME;
+    tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'qingmei-storage-home-'));
+    process.env.QINGMEI_HOME = tmpHome;
+    clearWorkspaceIndexCache();
+  });
+
+  afterEach(() => {
+    clearWorkspaceIndexCache();
+    if (prevHome === undefined) {
+      delete process.env.QINGMEI_HOME;
+    } else {
+      process.env.QINGMEI_HOME = prevHome;
+    }
+    fs.rmSync(tmpHome, { recursive: true, force: true });
+  });
   it('should generate consistent and isolated workspace hashes', () => {
     const ws1 = '/Users/alice/projects/app1';
     const ws2 = '/Users/alice/projects/app2';
@@ -118,9 +138,9 @@ describe('Session Persistence & Archival Storage Engine', () => {
       ],
     };
 
-    // Default export to ~/.qingmei/export/ (exact directory match & zero-emoji format)
+    // Default export to <QINGMEI_HOME>/export/ (exact directory match & zero-emoji format)
     const defaultOut = exportSessionToMarkdown(snapshot);
-    expect(path.dirname(defaultOut)).toBe(EXPORT_DIR);
+    expect(path.dirname(defaultOut)).toBe(getExportDir());
     expect(fs.existsSync(defaultOut)).toBe(true);
     const defaultContent = fs.readFileSync(defaultOut, 'utf-8');
     expect(defaultContent).toContain('# Qingmei AI Session Export');

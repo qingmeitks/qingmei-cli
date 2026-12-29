@@ -10,19 +10,15 @@ import {
   QingmeiConfigSchema,
 } from './types.js';
 import {
-  QINGMEI_HOME,
-  CONFIG_PATH,
-  MCP_CONFIG_PATH,
-  SKILLS_DIR,
-  SESSIONS_DIR,
-  EXPORT_DIR,
-  GLOBAL_INSTRUCTIONS_PATH,
   SUPPORTED_PROVIDERS,
   DEFAULT_PRESET_CONFIG,
   ProviderDefinition,
   getConfigPath,
   getMcpConfigPath,
   getQingmeiHome,
+  getSessionsDir,
+  getSkillsDir,
+  getGlobalInstructionsPath,
 } from './defaults.js';
 import { parseModelMetadataFromId } from '../core/llm/client.js';
 import { atomicWriteFileSync } from '../core/utils/atomic_write.js';
@@ -32,16 +28,19 @@ export function ensureQingmeiEnvironment(): void {
   const homeDir = getQingmeiHome();
   const configPath = getConfigPath();
   const mcpPath = getMcpConfigPath();
+  const skillsDir = getSkillsDir();
+  const sessionsDir = getSessionsDir();
+  const globalInstructionsPath = getGlobalInstructionsPath();
 
   // 1. Create directory structure if missing
   if (!fs.existsSync(homeDir)) {
     fs.mkdirSync(homeDir, { recursive: true });
   }
-  if (!fs.existsSync(SKILLS_DIR)) {
-    fs.mkdirSync(SKILLS_DIR, { recursive: true });
+  if (!fs.existsSync(skillsDir)) {
+    fs.mkdirSync(skillsDir, { recursive: true });
   }
-  if (!fs.existsSync(SESSIONS_DIR)) {
-    fs.mkdirSync(SESSIONS_DIR, { recursive: true });
+  if (!fs.existsSync(sessionsDir)) {
+    fs.mkdirSync(sessionsDir, { recursive: true });
   }
 
   // 2. Initialize default config.json with all preset providers and models if missing
@@ -61,7 +60,7 @@ export function ensureQingmeiEnvironment(): void {
   }
 
   // 4. Initialize default QINGMEI.md if missing
-  if (!fs.existsSync(GLOBAL_INSTRUCTIONS_PATH)) {
+  if (!fs.existsSync(globalInstructionsPath)) {
     const defaultGlobalInstructions = `# Global User Directives (QINGMEI.md)
 
 Write your personal preferences and global coding standards here:
@@ -69,7 +68,7 @@ Write your personal preferences and global coding standards here:
 - Follow strict typing and clean architecture.
 - Do not add unnecessary comments; explain only non-obvious logic.
 `;
-    fs.writeFileSync(GLOBAL_INSTRUCTIONS_PATH, defaultGlobalInstructions, 'utf-8');
+    fs.writeFileSync(globalInstructionsPath, defaultGlobalInstructions, 'utf-8');
   }
 }
 

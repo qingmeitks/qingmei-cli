@@ -5,11 +5,23 @@ import { SessionInstance, SessionInstanceConfig } from './instance.js';
 import { SessionStatus, SessionSummary } from './types.js';
 import {
   SessionSnapshot,
+  SessionSnapshotState,
+  CrossWorkspaceSessionSnapshot,
+  RelinkWorkspaceResult,
+  PruneWorkspacesResult,
   listSessionSnapshots,
+  listAllSessionSnapshots,
+  listOtherWorkspaces,
+  relinkWorkspaceSessions,
+  listOrphanWorkspaces,
+  pruneWorkspacesByIds,
+  saveSessionSnapshot,
+  appendMissingToolCallResults,
   loadSessionSnapshot,
   deleteSessionSnapshot,
   exportSessionToMarkdown,
 } from './storage.js';
+import { WorkspaceSummaryEntry } from './workspace_index.js';
 import { LLMClient } from '../llm/client.js';
 import { ToolDispatcher } from '../dispatcher.js';
 import { ContextManager } from '../context.js';
@@ -193,10 +205,27 @@ export class MultiSessionPool {
     const target = identifier ? this.findSession(identifier) : this.activeSession;
     if (!target) return null;
 
+    const wasRunning = target.isRunning;
     target.abort();
-    // Auto-save snapshot before close
-    const usage = target.contextManager.getContextUsage(target.sessionManager.messages);
-    target.sessionManager.save(target.workingDirectory, usage.usedTokens, target.name);
+    // Auto-save non-empty snapshot before close (keeps lazy workspace registration intact)
+    if (target.sessionManager.messages.length > 0) {
+      const usage = target.contextManager.getContextUsage(target.sessionManager.messages);
+      const state: SessionSnapshotState = wasRunning ? 'interrupted' : 'idle';
+      if (wasRunning) {
+        const closedMessages = appendMissingToolCallResults(target.sessionManager.messages, 'Interrupted');
+        const snap = target.sessionManager.toSnapshot(
+          target.workingDirectory,
+          usage.usedTokens,
+          target.name,
+          state
+        );
+        snap.messages = closedMessages;
+        snap.messageCount = closedMessages.length;
+        saveSessionSnapshot(snap);
+      } else {
+        target.sessionManager.save(target.workingDirectory, usage.usedTokens, target.name, state);
+      }
+    }
 
     this.sessions.delete(target.id);
 
@@ -248,20 +277,54 @@ export class MultiSessionPool {
 
   // --- Snapshot Storage Integrations ---
 
-  saveActiveSession(name?: string): SessionSnapshot {
+  saveActiveSession(name?: string, lastState?: SessionSnapshotState): SessionSnapshot {
     const active = this.activeSession;
     if (name) {
       active.name = name;
       active.sessionManager.sessionName = name;
     }
     const usage = active.contextManager.getContextUsage(active.sessionManager.messages);
-    return active.sessionManager.save(active.workingDirectory, usage.usedTokens, active.name);
+    const effectiveState = lastState ?? (active.isRunning ? 'running' : 'idle');
+    return active.sessionManager.save(active.workingDirectory, usage.usedTokens, active.name, effectiveState);
   }
 
-  resumeSessionFromSnapshot(sessionIdOrName: string): SessionInstance | null {
-    const snapshot = loadSessionSnapshot(this.config.workingDirectory, sessionIdOrName);
-    if (!snapshot) return null;
+  saveAllNonEmptySessions(options: { markRunningAs?: SessionSnapshotState } = {}): number {
+    let savedCount = 0;
+    const runningState = options.markRunningAs ?? 'interrupted';
 
+    for (const session of this.sessions.values()) {
+      if (session.sessionManager.messages.length === 0) continue;
+      const state: SessionSnapshotState = session.isRunning
+        ? runningState
+        : session.status === 'error'
+        ? 'error'
+        : 'idle';
+      try {
+        const usage = session.contextManager.getContextUsage(session.sessionManager.messages);
+        if (session.isRunning && state === 'interrupted') {
+          const closedMessages = appendMissingToolCallResults(session.sessionManager.messages, 'Interrupted');
+          const snap = session.sessionManager.toSnapshot(
+            session.workingDirectory,
+            usage.usedTokens,
+            session.name,
+            state
+          );
+          snap.messages = closedMessages;
+          snap.messageCount = closedMessages.length;
+          saveSessionSnapshot(snap);
+        } else {
+          session.sessionManager.save(session.workingDirectory, usage.usedTokens, session.name, state);
+        }
+        savedCount++;
+      } catch {
+        // Best-effort save during exit/signal handling
+      }
+    }
+
+    return savedCount;
+  }
+
+  resumeSessionFromSnapshotObject(snapshot: SessionSnapshot): SessionInstance {
     // Check if already open in memory
     const existing = this.sessions.get(snapshot.id);
     if (existing) {
@@ -278,8 +341,34 @@ export class MultiSessionPool {
     return session;
   }
 
+  resumeSessionFromSnapshot(sessionIdOrName: string): SessionInstance | null {
+    const snapshot = loadSessionSnapshot(this.config.workingDirectory, sessionIdOrName);
+    if (!snapshot) return null;
+    return this.resumeSessionFromSnapshotObject(snapshot);
+  }
+
   listSavedSnapshots(): SessionSnapshot[] {
     return listSessionSnapshots(this.config.workingDirectory);
+  }
+
+  listAllSavedSnapshots(): CrossWorkspaceSessionSnapshot[] {
+    return listAllSessionSnapshots();
+  }
+
+  listOtherWorkspaces(): WorkspaceSummaryEntry[] {
+    return listOtherWorkspaces(this.config.workingDirectory);
+  }
+
+  relinkWorkspace(sourceWorkspaceId: string): RelinkWorkspaceResult | null {
+    return relinkWorkspaceSessions(sourceWorkspaceId, this.config.workingDirectory);
+  }
+
+  listOrphanWorkspaces(): WorkspaceSummaryEntry[] {
+    return listOrphanWorkspaces(this.config.workingDirectory);
+  }
+
+  pruneOrphanWorkspaces(workspaceIds: string[]): PruneWorkspacesResult {
+    return pruneWorkspacesByIds(workspaceIds, this.config.workingDirectory);
   }
 
   deleteSavedSnapshot(sessionIdOrName: string): boolean {

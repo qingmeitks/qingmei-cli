@@ -107,11 +107,11 @@ Within the `qingmei` interactive prompt, type `/` to view suggestions with `Tab`
 | :--- | :--- | :--- |
 | **`/new [name]`** | Create and switch to a new session | `/new Refactor API` |
 | **`/switch [id]`** | Switch active session (picker modal or press `Tab` on empty line) | `/switch 1` |
-| **`/sessions`** | List all open in-memory sessions and saved snapshots | `/sessions` |
+| **`/sessions [relink|prune]`** | List sessions/snapshots, or relink/prune workspaces | `/sessions relink` |
 | **`/rename [name]`** | Rename current active session | `/rename Architecture` |
 | **`/close [id]`** | Close and release specified session from memory | `/close 2` |
 | **`/save [name]`** | Save current session snapshot to disk | `/save checkpoint-1` |
-| **`/resume [id]`** | Resume a saved snapshot from disk into memory | `/resume sess_123` |
+| **`/resume [id|--all]`** | Resume a saved snapshot (`--all` across workspaces) | `/resume --all` |
 | **`/delete [id]`** | Delete a saved snapshot file from disk (`/delete all` supported) | `/delete sess_123` |
 | **`/export [id]`** | Export session to Markdown report | `/export` |
 | **`/mode [mode]`** | Switch running mode (`interactive`, `auto`, `readonly`, `chat`) | `/mode auto` |
