@@ -11,6 +11,7 @@ export * from './session/types.js';
 export * from './session/instance.js';
 export * from './session/pool.js';
 export * from './session/storage.js';
+export * from './session/workspace_index.js';
 
 export class SessionManager {
   public sessionId: string;

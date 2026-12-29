@@ -14,6 +14,22 @@ export function getMcpConfigPath(): string {
   return path.join(getQingmeiHome(), 'mcp.json');
 }
 
+export function getSessionsDir(): string {
+  return path.join(getQingmeiHome(), 'sessions');
+}
+
+export function getSkillsDir(): string {
+  return path.join(getQingmeiHome(), 'skills');
+}
+
+export function getExportDir(): string {
+  return path.join(getQingmeiHome(), 'export');
+}
+
+export function getGlobalInstructionsPath(): string {
+  return path.join(getQingmeiHome(), 'QINGMEI.md');
+}
+
 export const QINGMEI_HOME = path.join(os.homedir(), '.qingmei');
 export const CONFIG_PATH = path.join(QINGMEI_HOME, 'config.json');
 export const MCP_CONFIG_PATH = path.join(QINGMEI_HOME, 'mcp.json');

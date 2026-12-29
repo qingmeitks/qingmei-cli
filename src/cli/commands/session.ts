@@ -2,7 +2,15 @@ import chalk from 'chalk';
 import { QingmeiAgent } from '../../core/agent.js';
 import { TuiPrompt } from '../ui/prompt.js';
 import { SessionInstance } from '../../core/session/instance.js';
-import { formatTime24, formatDateTime24, findMatchingSnapshot, SessionSnapshot } from '../../core/session/storage.js';
+import {
+  formatTime24,
+  formatDateTime24,
+  findMatchingSnapshot,
+  loadSessionSnapshot,
+  SessionSnapshot,
+} from '../../core/session/storage.js';
+import { formatRelativePath } from '../../core/session/pool.js';
+import { resolveCanonicalPath } from '../../core/security/trust.js';
 
 export async function handleNewSession(
   nameArg: string,
@@ -145,7 +153,11 @@ export async function handleListSessions(
   }
 
   lines.push('');
-  lines.push(chalk.dim('Commands: /new [name] to create, /switch [id] to switch, /save [name] to save, /resume [id] to resume.'));
+  lines.push(
+    chalk.dim(
+      'Commands: /new [name], /switch [id], /save [name], /resume [id|--all], /sessions relink, /sessions prune.'
+    )
+  );
   lines.push('');
 
   tuiPrompt.addHistory(lines);
@@ -222,6 +234,66 @@ export async function handleResumeSession(
   agent: QingmeiAgent,
   tuiPrompt: TuiPrompt
 ): Promise<void> {
+  const tokens = (idArg || '').trim().split(/\s+/).filter(Boolean);
+  const hasAllFlag = tokens.includes('--all') || tokens.includes('all');
+
+  if (hasAllFlag) {
+    const queryTokens = tokens.filter((t) => t !== '--all' && t !== 'all');
+    const query = queryTokens.join(' ').trim();
+    const allSnapshots = agent.pool.listAllSavedSnapshots().sort((a, b) => {
+      if (a.workspaceMissing !== b.workspaceMissing) return a.workspaceMissing ? -1 : 1;
+      return (b.updatedAt || 0) - (a.updatedAt || 0);
+    });
+
+    if (allSnapshots.length === 0) {
+      tuiPrompt.addHistory(chalk.yellow('! No saved session snapshots found across any workspace.'));
+      tuiPrompt.addHistory('');
+      return;
+    }
+
+    let chosen = query ? findMatchingSnapshot(allSnapshots, query) : undefined;
+    if (query && !chosen) {
+      tuiPrompt.addHistory(chalk.red(`✗ Could not find saved snapshot "${query}" across workspaces.`));
+      tuiPrompt.addHistory('');
+      return;
+    }
+
+    if (!chosen) {
+      const options = allSnapshots.map((s) => {
+        const dateStr = formatDateTime24(s.updatedAt || s.createdAt);
+        const missingTag = s.workspaceMissing ? '[missing] ' : '';
+        const nameTag = s.name ? `[${s.name}] ` : '';
+        const preview = s.preview ? `"${s.preview.slice(0, 28)}"` : `${s.messageCount} msgs`;
+        return {
+          value: `${s.workspaceId}::${s.id}`,
+          label: `${missingTag}${nameTag}${s.id} (${dateStr})`,
+          hint: `${formatRelativePath(s.workspaceRootPath)} | ${preview}`,
+        };
+      });
+
+      const choice = await tuiPrompt.selectModal({
+        title: 'Select Session Snapshot to Resume (All Workspaces)',
+        options,
+      });
+
+      if (!choice) return;
+      chosen = allSnapshots.find((s) => `${s.workspaceId}::${s.id}` === choice);
+      if (!chosen) return;
+    }
+
+    const session = agent.pool.resumeSessionFromSnapshotObject(chosen);
+    applySwitchedSessionToTui(session, agent, tuiPrompt);
+    const nameLabel = session.name ? ` (${session.name})` : '';
+    const migrated =
+      chosen.cwd && resolveCanonicalPath(chosen.cwd) !== resolveCanonicalPath(agent.workingDirectory);
+    const fromSuffix = migrated ? `, from ${formatRelativePath(chosen.cwd)}` : '';
+    tuiPrompt.addHistory(
+      chalk.green(`✓ Resumed session #${session.displayIndex}${nameLabel} (ID: ${session.id}${fromSuffix})`)
+    );
+    tuiPrompt.addHistory('');
+    return;
+  }
+
   const savedSnapshots = agent.pool.listSavedSnapshots();
   let targetId = idArg?.trim();
 
@@ -251,16 +323,155 @@ export async function handleResumeSession(
     targetId = choice;
   }
 
-  const session = agent.pool.resumeSessionFromSnapshot(targetId);
-  if (session) {
+  const snapshot = loadSessionSnapshot(agent.workingDirectory, targetId);
+  const session = snapshot ? agent.pool.resumeSessionFromSnapshotObject(snapshot) : null;
+  if (session && snapshot) {
     applySwitchedSessionToTui(session, agent, tuiPrompt);
     const nameLabel = session.name ? ` (${session.name})` : '';
-    tuiPrompt.addHistory(chalk.green(`✓ Resumed session #${session.displayIndex}${nameLabel} (ID: ${session.id})`));
+    const migrated =
+      snapshot.cwd && resolveCanonicalPath(snapshot.cwd) !== resolveCanonicalPath(agent.workingDirectory);
+    const fromSuffix = migrated ? `, from ${formatRelativePath(snapshot.cwd)}` : '';
+    tuiPrompt.addHistory(
+      chalk.green(`✓ Resumed session #${session.displayIndex}${nameLabel} (ID: ${session.id}${fromSuffix})`)
+    );
     tuiPrompt.addHistory('');
   } else {
     tuiPrompt.addHistory(chalk.red(`✗ Could not find saved snapshot "${targetId}". Type /sessions to list.`));
     tuiPrompt.addHistory('');
   }
+}
+
+export async function handleRelinkWorkspace(
+  arg: string,
+  agent: QingmeiAgent,
+  tuiPrompt: TuiPrompt
+): Promise<void> {
+  const others = agent.pool.listOtherWorkspaces();
+  if (others.length === 0) {
+    tuiPrompt.addHistory(chalk.dim('  No other saved workspaces found to relink.'));
+    tuiPrompt.addHistory('');
+    return;
+  }
+
+  const query = (arg || '').trim();
+  let target = query
+    ? others.find((w) => {
+        const qLower = query.toLowerCase();
+        if (w.id.toLowerCase() === qLower) return true;
+        if (w.id.toLowerCase().startsWith(qLower)) return true;
+        if (w.rootPath === query || w.rootPath.toLowerCase() === qLower) return true;
+        if (resolveCanonicalPath(w.rootPath) === resolveCanonicalPath(query)) return true;
+        return false;
+      })
+    : undefined;
+
+  if (query && !target) {
+    tuiPrompt.addHistory(
+      chalk.red(`✗ Could not find workspace matching "${query}". Run /sessions relink to choose interactively.`)
+    );
+    tuiPrompt.addHistory('');
+    return;
+  }
+
+  if (!target) {
+    const options = others.map((w) => ({
+      value: w.id,
+      label: `${w.missing ? '[missing] ' : ''}${formatRelativePath(w.rootPath)}`,
+      hint: `${w.snapshotCount} snapshot(s), updated ${formatDateTime24(w.updatedAt)}`,
+    }));
+
+    const selectedId = await tuiPrompt.selectModal({
+      title: 'Select Workspace to Relink into Current Directory',
+      options,
+    });
+    if (!selectedId) {
+      tuiPrompt.addHistory(chalk.dim('Cancelled workspace relink.'));
+      tuiPrompt.addHistory('');
+      return;
+    }
+    target = others.find((w) => w.id === selectedId);
+    if (!target) return;
+  }
+
+  const confirmed = await tuiPrompt.confirmModal({
+    title: 'Confirm Relink Workspace',
+    message: `Merge ${target.snapshotCount} snapshot(s) from "${target.rootPath}" (${target.id}) into current workspace "${formatRelativePath(agent.workingDirectory)}" and remove the old workspace index entry?`,
+    initialValue: false,
+  });
+
+  if (!confirmed) {
+    tuiPrompt.addHistory(chalk.dim('Cancelled workspace relink.'));
+    tuiPrompt.addHistory('');
+    return;
+  }
+
+  const result = agent.pool.relinkWorkspace(target.id);
+  if (!result) {
+    tuiPrompt.addHistory(chalk.red(`✗ Failed to relink workspace "${target.id}".`));
+    tuiPrompt.addHistory('');
+    return;
+  }
+
+  const skippedSuffix =
+    result.skippedCount > 0 ? ` (${result.skippedCount} newer duplicate(s) kept)` : '';
+  tuiPrompt.addHistory(
+    chalk.green(
+      `✓ Relinked ${result.movedCount} snapshot(s) from ${formatRelativePath(result.sourceRootPath)}${skippedSuffix}`
+    )
+  );
+  tuiPrompt.addHistory('');
+}
+
+export async function handlePruneWorkspaces(
+  agent: QingmeiAgent,
+  tuiPrompt: TuiPrompt
+): Promise<void> {
+  const orphans = agent.pool.listOrphanWorkspaces();
+  if (orphans.length === 0) {
+    tuiPrompt.addHistory(chalk.dim('  No orphan workspaces found. All indexed workspace paths exist.'));
+    tuiPrompt.addHistory('');
+    return;
+  }
+
+  const options = orphans.map((w) => ({
+    value: w.id,
+    label: `[missing] ${w.rootPath}`,
+    hint: `${w.snapshotCount} snapshot(s), last active ${formatDateTime24(w.updatedAt)}`,
+  }));
+
+  const chosenIds = await tuiPrompt.multiselectModal({
+    title: 'Select Missing / Orphan Workspaces to Prune',
+    options,
+  });
+
+  if (!chosenIds || chosenIds.length === 0) {
+    tuiPrompt.addHistory(chalk.dim('Cancelled workspace pruning.'));
+    tuiPrompt.addHistory('');
+    return;
+  }
+
+  const selected = orphans.filter((w) => chosenIds.includes(w.id));
+  const totalSnapshots = selected.reduce((sum, w) => sum + w.snapshotCount, 0);
+
+  const confirmed = await tuiPrompt.confirmModal({
+    title: 'Confirm Prune Orphan Workspaces',
+    message: `Permanently delete ${selected.length} orphan workspace(s) (${totalSnapshots} snapshot(s))? Verify none belong to unmounted external drives.`,
+    initialValue: false,
+  });
+
+  if (!confirmed) {
+    tuiPrompt.addHistory(chalk.dim('Cancelled workspace pruning.'));
+    tuiPrompt.addHistory('');
+    return;
+  }
+
+  const result = agent.pool.pruneOrphanWorkspaces(chosenIds);
+  tuiPrompt.addHistory(
+    chalk.green(
+      `✓ Pruned ${result.prunedCount} orphan workspace(s) and deleted ${result.deletedSnapshotCount} snapshot(s).`
+    )
+  );
+  tuiPrompt.addHistory('');
 }
 
 export async function handleDeleteSession(

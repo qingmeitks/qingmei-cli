@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
 import { QingmeiAgent } from '../../src/core/agent.js';
 import { TuiPrompt } from '../../src/cli/ui/prompt.js';
 import {
@@ -8,9 +8,13 @@ import {
   handleCloseSession,
   handleSaveSession,
   handleResumeSession,
+  handleRelinkWorkspace,
+  handlePruneWorkspaces,
   handleDeleteSession,
   handleQuitWithRunningGuard,
 } from '../../src/cli/commands/session.js';
+import { clearWorkspaceIndexCache } from '../../src/core/session/workspace_index.js';
+import { resolveCanonicalPath } from '../../src/core/security/trust.js';
 import { LLMClient } from '../../src/core/llm/client.js';
 import { getModelMetadata } from '../../src/config/loader.js';
 import fs from 'fs';
@@ -18,7 +22,25 @@ import path from 'path';
 import os from 'os';
 
 describe('Session Commands & Exit Guard', () => {
+  const prevGlobalHome = process.env.QINGMEI_HOME;
+  const globalTmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'qingmei-cmd-global-home-'));
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qingmei-cmd-test-'));
+
+  beforeAll(() => {
+    process.env.QINGMEI_HOME = globalTmpHome;
+    clearWorkspaceIndexCache();
+  });
+
+  afterAll(() => {
+    clearWorkspaceIndexCache();
+    if (prevGlobalHome === undefined) {
+      delete process.env.QINGMEI_HOME;
+    } else {
+      process.env.QINGMEI_HOME = prevGlobalHome;
+    }
+    fs.rmSync(globalTmpHome, { recursive: true, force: true });
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
   const model = getModelMetadata('deepseek-chat', 'deepseek');
   const mockLLMClient = new LLMClient({
     apiKey: 'mock-key',
@@ -162,5 +184,107 @@ describe('Session Commands & Exit Guard', () => {
     prompt.confirmModal = vi.fn().mockResolvedValue(true);
     const canExitConfirmed = await handleQuitWithRunningGuard(agent, prompt);
     expect(canExitConfirmed).toBe(true);
+  });
+
+  it('should support /resume --all, /sessions relink, and /sessions prune in isolated QINGMEI_HOME', async () => {
+    const prevHome = process.env.QINGMEI_HOME;
+    const isolatedHome = fs.mkdtempSync(path.join(os.tmpdir(), 'qingmei-cmd-home-'));
+    const wsActive = fs.mkdtempSync(path.join(os.tmpdir(), 'qingmei-cmd-active-'));
+    const wsOrphan1 = fs.mkdtempSync(path.join(os.tmpdir(), 'qingmei-cmd-orphan1-'));
+    const wsOrphan2 = fs.mkdtempSync(path.join(os.tmpdir(), 'qingmei-cmd-orphan2-'));
+    const wsLive = fs.mkdtempSync(path.join(os.tmpdir(), 'qingmei-cmd-live-'));
+
+    try {
+      process.env.QINGMEI_HOME = isolatedHome;
+      clearWorkspaceIndexCache();
+
+      const agentOrphan1 = new QingmeiAgent({
+        workingDirectory: wsOrphan1,
+        securityMode: 'interactive',
+        llmClient: mockLLMClient,
+        activeModel: model,
+      });
+      agentOrphan1.session.addMessage({ role: 'user', content: 'Orphan 1 work' });
+      const snapOrphan1 = agentOrphan1.saveActiveSession('orphan-one');
+
+      const agentOrphan2 = new QingmeiAgent({
+        workingDirectory: wsOrphan2,
+        securityMode: 'interactive',
+        llmClient: mockLLMClient,
+        activeModel: model,
+      });
+      agentOrphan2.session.addMessage({ role: 'user', content: 'Orphan 2 work' });
+      agentOrphan2.saveActiveSession('orphan-two');
+
+      const agentLive = new QingmeiAgent({
+        workingDirectory: wsLive,
+        securityMode: 'interactive',
+        llmClient: mockLLMClient,
+        activeModel: model,
+      });
+      agentLive.session.addMessage({ role: 'user', content: 'Live other work' });
+      agentLive.saveActiveSession('live-other');
+
+      fs.rmSync(wsOrphan1, { recursive: true, force: true });
+      fs.rmSync(wsOrphan2, { recursive: true, force: true });
+      clearWorkspaceIndexCache();
+
+      const agent = new QingmeiAgent({
+        workingDirectory: wsActive,
+        securityMode: 'interactive',
+        llmClient: mockLLMClient,
+        activeModel: model,
+      });
+      const prompt = new TuiPrompt({
+        mode: 'interactive',
+        model,
+        cwd: wsActive,
+      });
+
+      // 1. /resume --all should show [missing] orphans first and allow resuming
+      prompt.selectModal = vi.fn().mockImplementation(async (cfg: any) => {
+        expect(cfg.options[0].label).toContain('[missing]');
+        const match = cfg.options.find((o: any) => o.value.endsWith(`::${snapOrphan1.id}`));
+        return match?.value || null;
+      });
+      await handleResumeSession('--all', agent, prompt);
+      expect(agent.pool.activeSession.id).toBe(snapOrphan1.id);
+
+      // 2. /sessions relink merges orphan1 into active workspace
+      const orphan1Entry = agent
+        .listOtherWorkspaces()
+        .find((w) => w.rootPath === resolveCanonicalPath(wsOrphan1))!;
+      prompt.selectModal = vi.fn().mockResolvedValue(orphan1Entry.id);
+      prompt.confirmModal = vi.fn().mockResolvedValue(true);
+      await handleRelinkWorkspace('', agent, prompt);
+      expect(agent.pool.listSavedSnapshots().some((s) => s.id === snapOrphan1.id)).toBe(true);
+
+      // 3. /sessions prune lists only remaining orphan2, requires multiselect + confirm
+      const orphan2Entry = agent
+        .listOrphanWorkspaces()
+        .find((w) => w.rootPath === resolveCanonicalPath(wsOrphan2))!;
+      prompt.multiselectModal = vi.fn().mockImplementation(async (cfg: any) => {
+        expect(cfg.options).toHaveLength(1);
+        expect(cfg.options[0].value).toBe(orphan2Entry.id);
+        expect(cfg.options[0].label).toContain(orphan2Entry.rootPath);
+        return [orphan2Entry.id];
+      });
+      prompt.confirmModal = vi.fn().mockResolvedValue(true);
+      await handlePruneWorkspaces(agent, prompt);
+      expect(agent.listOrphanWorkspaces()).toHaveLength(0);
+      expect(agentLive.pool.listSavedSnapshots()).toHaveLength(1);
+    } finally {
+      clearWorkspaceIndexCache();
+      if (prevHome === undefined) {
+        delete process.env.QINGMEI_HOME;
+      } else {
+        process.env.QINGMEI_HOME = prevHome;
+      }
+      fs.rmSync(isolatedHome, { recursive: true, force: true });
+      fs.rmSync(wsActive, { recursive: true, force: true });
+      fs.rmSync(wsOrphan1, { recursive: true, force: true });
+      fs.rmSync(wsOrphan2, { recursive: true, force: true });
+      fs.rmSync(wsLive, { recursive: true, force: true });
+    }
   });
 });

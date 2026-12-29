@@ -1,10 +1,17 @@
 import fs from 'fs';
 import path from 'path';
-import os from 'os';
-import crypto from 'crypto';
 import { ChatMessage } from '../llm/types.js';
-import { getQingmeiHome } from '../../config/defaults.js';
+import { getSessionsDir, getExportDir } from '../../config/defaults.js';
 import { atomicWriteFileSync } from '../utils/atomic_write.js';
+import {
+  computeLegacyWorkspaceHash,
+  resolveWorkspace,
+  listIndexedWorkspaces,
+  getIndexedWorkspaceById,
+  isWorkspacePathMissing,
+  removeWorkspacesFromIndex,
+  WorkspaceSummaryEntry,
+} from './workspace_index.js';
 
 export interface SessionSnapshot {
   id: string;
@@ -18,19 +25,40 @@ export interface SessionSnapshot {
   messages: ChatMessage[];
 }
 
+export interface CrossWorkspaceSessionSnapshot extends SessionSnapshot {
+  workspaceId: string;
+  workspaceRootPath: string;
+  workspaceMissing: boolean;
+}
+
+export interface RelinkWorkspaceResult {
+  movedCount: number;
+  skippedCount: number;
+  sourceRootPath: string;
+  targetWorkspaceId: string;
+}
+
+export interface PruneWorkspacesResult {
+  prunedCount: number;
+  deletedSnapshotCount: number;
+  prunedIds: string[];
+}
+
 export function getWorkspaceHash(cwd: string): string {
-  const normalized = path.resolve(cwd);
-  return crypto.createHash('sha256').update(normalized).digest('hex').slice(0, 16);
+  return computeLegacyWorkspaceHash(cwd);
 }
 
 export function getWorkspaceSessionDir(cwd: string): string {
-  const hash = getWorkspaceHash(cwd);
-  const homeDir = os.homedir();
-  return path.join(homeDir, '.qingmei', 'sessions', hash);
+  const resolved = resolveWorkspace(cwd, { createIfMissing: false });
+  if (resolved) {
+    return path.join(getSessionsDir(), resolved.record.id);
+  }
+  return path.join(getSessionsDir(), getWorkspaceHash(cwd));
 }
 
 export function ensureWorkspaceSessionDir(cwd: string): string {
-  const dir = getWorkspaceSessionDir(cwd);
+  const resolved = resolveWorkspace(cwd, { createIfMissing: true })!;
+  const dir = path.join(getSessionsDir(), resolved.record.id);
   if (!fs.existsSync(dir)) {
     fs.mkdirSync(dir, { recursive: true });
   }
@@ -140,19 +168,27 @@ export function loadSessionSnapshot(cwd: string, sessionIdOrQuery: string): Sess
   }
 }
 
-export function listSessionSnapshots(cwd: string): SessionSnapshot[] {
-  const dir = getWorkspaceSessionDir(cwd);
-  if (!fs.existsSync(dir)) {
+function countJsonSnapshotsInDir(dirPath: string): number {
+  if (!fs.existsSync(dirPath)) return 0;
+  try {
+    return fs.readdirSync(dirPath).filter((f) => f.endsWith('.json')).length;
+  } catch {
+    return 0;
+  }
+}
+
+function readSnapshotsInDir(dirPath: string): SessionSnapshot[] {
+  if (!fs.existsSync(dirPath)) {
     return [];
   }
 
   const results: SessionSnapshot[] = [];
   try {
-    const files = fs.readdirSync(dir);
+    const files = fs.readdirSync(dirPath);
     for (const file of files) {
       if (file.endsWith('.json')) {
         try {
-          const filePath = path.join(dir, file);
+          const filePath = path.join(dirPath, file);
           const content = fs.readFileSync(filePath, 'utf-8');
           const data = JSON.parse(content) as SessionSnapshot;
           results.push(data);
@@ -165,8 +201,188 @@ export function listSessionSnapshots(cwd: string): SessionSnapshot[] {
     return [];
   }
 
+  return results;
+}
+
+export function listSessionSnapshots(cwd: string): SessionSnapshot[] {
+  const dir = getWorkspaceSessionDir(cwd);
+  const results = readSnapshotsInDir(dir);
+
   // Sort by updatedAt descending (newest first)
   return results.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+}
+
+export function listAllSessionSnapshots(): CrossWorkspaceSessionSnapshot[] {
+  const sessionsDir = getSessionsDir();
+  const workspaces = listIndexedWorkspaces();
+  const results: CrossWorkspaceSessionSnapshot[] = [];
+
+  for (const rec of workspaces) {
+    const dir = path.join(sessionsDir, rec.id);
+    const missing = isWorkspacePathMissing(rec);
+    const snaps = readSnapshotsInDir(dir);
+    for (const snap of snaps) {
+      results.push({
+        ...snap,
+        workspaceId: rec.id,
+        workspaceRootPath: rec.rootPath,
+        workspaceMissing: missing,
+      });
+    }
+  }
+
+  return results.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+}
+
+export function listOtherWorkspaces(currentCwd: string): WorkspaceSummaryEntry[] {
+  const sessionsDir = getSessionsDir();
+  const currentResolved = resolveWorkspace(currentCwd, { createIfMissing: false });
+  const currentId = currentResolved?.record.id;
+  const workspaces = listIndexedWorkspaces();
+
+  const entries: WorkspaceSummaryEntry[] = [];
+  for (const rec of workspaces) {
+    if (rec.id === currentId) continue;
+    const dir = path.join(sessionsDir, rec.id);
+    entries.push({
+      id: rec.id,
+      rootPath: rec.rootPath,
+      missing: isWorkspacePathMissing(rec),
+      snapshotCount: countJsonSnapshotsInDir(dir),
+      updatedAt: rec.updatedAt || rec.createdAt || 0,
+      legacy: rec.legacy,
+    });
+  }
+
+  // Sort missing/orphan workspaces first, then most recently updated
+  return entries.sort((a, b) => {
+    if (a.missing !== b.missing) return a.missing ? -1 : 1;
+    return b.updatedAt - a.updatedAt;
+  });
+}
+
+export function relinkWorkspaceSessions(
+  sourceWorkspaceId: string,
+  targetCwd: string
+): RelinkWorkspaceResult | null {
+  const sourceRec = getIndexedWorkspaceById(sourceWorkspaceId);
+  if (!sourceRec) return null;
+
+  const targetResolved = resolveWorkspace(targetCwd, { createIfMissing: true })!;
+  const targetRec = targetResolved.record;
+  if (sourceRec.id === targetRec.id) {
+    return null;
+  }
+
+  const sessionsDir = getSessionsDir();
+  const sourceDir = path.join(sessionsDir, sourceRec.id);
+  const targetDir = ensureWorkspaceSessionDir(targetCwd);
+
+  let movedCount = 0;
+  let skippedCount = 0;
+
+  if (fs.existsSync(sourceDir)) {
+    const files = fs.readdirSync(sourceDir).filter((f) => f.endsWith('.json'));
+    for (const file of files) {
+      const srcPath = path.join(sourceDir, file);
+      try {
+        const raw = fs.readFileSync(srcPath, 'utf-8');
+        const snap = JSON.parse(raw) as SessionSnapshot;
+        const targetFileName = snap?.id ? `${snap.id}.json` : file;
+        const destPath = path.join(targetDir, targetFileName);
+
+        if (fs.existsSync(destPath)) {
+          try {
+            const existingSnap = JSON.parse(fs.readFileSync(destPath, 'utf-8')) as SessionSnapshot;
+            if ((existingSnap.updatedAt || 0) >= (snap.updatedAt || 0)) {
+              skippedCount++;
+              continue;
+            }
+          } catch {
+            // Overwrite corrupted target file
+          }
+        }
+
+        atomicWriteFileSync(destPath, raw);
+        movedCount++;
+      } catch {
+        // Ignore unreadable/corrupted source files
+      }
+    }
+
+    fs.rmSync(sourceDir, { recursive: true, force: true });
+  }
+
+  removeWorkspacesFromIndex([sourceRec.id]);
+
+  return {
+    movedCount,
+    skippedCount,
+    sourceRootPath: sourceRec.rootPath,
+    targetWorkspaceId: targetRec.id,
+  };
+}
+
+export function listOrphanWorkspaces(currentCwd?: string): WorkspaceSummaryEntry[] {
+  const sessionsDir = getSessionsDir();
+  const currentId = currentCwd
+    ? resolveWorkspace(currentCwd, { createIfMissing: false })?.record.id
+    : undefined;
+  const workspaces = listIndexedWorkspaces();
+
+  const orphans: WorkspaceSummaryEntry[] = [];
+  for (const rec of workspaces) {
+    if (rec.id === currentId) continue;
+    if (!isWorkspacePathMissing(rec)) continue;
+    const dir = path.join(sessionsDir, rec.id);
+    orphans.push({
+      id: rec.id,
+      rootPath: rec.rootPath,
+      missing: true,
+      snapshotCount: countJsonSnapshotsInDir(dir),
+      updatedAt: rec.updatedAt || rec.createdAt || 0,
+      legacy: rec.legacy,
+    });
+  }
+
+  return orphans.sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+export function pruneWorkspacesByIds(
+  workspaceIds: string[],
+  currentCwd?: string
+): PruneWorkspacesResult {
+  const sessionsDir = getSessionsDir();
+  const currentId = currentCwd
+    ? resolveWorkspace(currentCwd, { createIfMissing: false })?.record.id
+    : undefined;
+
+  const uniqueIds = Array.from(new Set(workspaceIds));
+  const prunedIds: string[] = [];
+  let deletedSnapshotCount = 0;
+
+  for (const id of uniqueIds) {
+    if (id === currentId) continue;
+    const rec = getIndexedWorkspaceById(id);
+    if (!rec) continue;
+
+    const dir = path.join(sessionsDir, id);
+    deletedSnapshotCount += countJsonSnapshotsInDir(dir);
+    if (fs.existsSync(dir)) {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+    prunedIds.push(id);
+  }
+
+  if (prunedIds.length > 0) {
+    removeWorkspacesFromIndex(prunedIds);
+  }
+
+  return {
+    prunedCount: prunedIds.length,
+    deletedSnapshotCount,
+    prunedIds,
+  };
 }
 
 export function deleteSessionSnapshot(cwd: string, sessionIdOrQuery: string): boolean {
@@ -219,7 +435,7 @@ export function deleteAllSessionSnapshots(cwd: string): number {
 export function exportSessionToMarkdown(snapshot: SessionSnapshot, customTargetPath?: string): string {
   let targetPath = customTargetPath;
   if (!targetPath) {
-    const exportDir = path.join(getQingmeiHome(), 'export');
+    const exportDir = getExportDir();
     if (!fs.existsSync(exportDir)) {
       fs.mkdirSync(exportDir, { recursive: true });
     }

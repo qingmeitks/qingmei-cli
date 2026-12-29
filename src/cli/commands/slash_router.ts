@@ -25,6 +25,8 @@ import {
   handleCloseSession,
   handleSaveSession,
   handleResumeSession,
+  handleRelinkWorkspace,
+  handlePruneWorkspaces,
   handleDeleteSession,
   handleExportSession,
   handleQuitWithRunningGuard,
@@ -48,11 +50,11 @@ export async function handleSlashCommand(
         chalk.bold('Available Slash Commands:'),
         `  ${chalk.cyan('/new [name]')}       - Create and switch to a new session`,
         `  ${chalk.cyan('/switch [id]')}     - Switch active session (or press Tab on empty input)`,
-        `  ${chalk.cyan('/sessions')}        - List all open sessions and saved snapshots`,
+        `  ${chalk.cyan('/sessions [relink|prune]')} - List sessions, or relink/prune workspaces`,
         `  ${chalk.cyan('/rename [name]')}   - Rename current active session`,
         `  ${chalk.cyan('/close [id]')}      - Close current or specified session`,
         `  ${chalk.cyan('/save [name]')}     - Save session snapshot to disk`,
-        `  ${chalk.cyan('/resume [id]')}     - Resume a saved snapshot from disk`,
+        `  ${chalk.cyan('/resume [id|--all]')} - Resume a saved snapshot (--all across workspaces)`,
         `  ${chalk.cyan('/delete [id]')}     - Delete a saved snapshot from disk`,
         `  ${chalk.cyan('/export [id]')}     - Export session to Markdown report`,
         `  ${chalk.cyan('/mode [mode]')}      - Switch mode: interactive, auto, readonly, chat`,
@@ -87,7 +89,16 @@ export async function handleSlashCommand(
     }
 
     case 'sessions': {
-      await handleListSessions(agent, tuiPrompt);
+      const parts = arg.trim().split(/\s+/).filter(Boolean);
+      const sub = parts[0]?.toLowerCase();
+      const subArg = parts.slice(1).join(' ');
+      if (sub === 'relink') {
+        await handleRelinkWorkspace(subArg, agent, tuiPrompt);
+      } else if (sub === 'prune') {
+        await handlePruneWorkspaces(agent, tuiPrompt);
+      } else {
+        await handleListSessions(agent, tuiPrompt);
+      }
       break;
     }
 
@@ -141,6 +152,10 @@ export async function handleSlashCommand(
         await handleSaveSession(subArg, agent, tuiPrompt);
       } else if (sub === 'resume') {
         await handleResumeSession(subArg, agent, tuiPrompt);
+      } else if (sub === 'relink') {
+        await handleRelinkWorkspace(subArg, agent, tuiPrompt);
+      } else if (sub === 'prune') {
+        await handlePruneWorkspaces(agent, tuiPrompt);
       } else if (sub === 'delete' || sub === 'rm' || sub === 'remove') {
         await handleDeleteSession(subArg, agent, tuiPrompt);
       } else if (sub === 'export') {
@@ -148,7 +163,7 @@ export async function handleSlashCommand(
       } else {
         tuiPrompt.addHistory(
           chalk.yellow(
-            `Unknown /session subcommand: "${sub}". Available: new, switch, list, rename, close, save, resume, delete (rm), export`
+            `Unknown /session subcommand: "${sub}". Available: new, switch, list, rename, close, save, resume, relink, prune, delete (rm), export`
           )
         );
         tuiPrompt.addHistory('');

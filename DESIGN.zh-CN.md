@@ -115,8 +115,10 @@
 
 传统 Agent 终端通常为阻塞式单线程对话：当 Agent 执行耗时构建或长篇分析时，用户无法继续提问或并行处理其他问题。青袂构建了基于内存的多会话并发控制池：
 
-1. **平铺式存储与隔离架构**：
-   - 存储路径：`~/.qingmei/sessions/<ws-hash>/<sessionId>.json`，采用**写临时文件 + 原子 `rename`** 持久化，防止异常退出损坏快照；
+1. **平铺式存储与弹性工作区隔离架构**：
+   - 存储路径：`<QINGMEI_HOME>/sessions/<workspace-id>/<sessionId>.json`（默认 `~/.qingmei/sessions/`），配合双哈希索引 `workspaces.json` 实现 O(1) 路径查找与同盘移动/重命名 Inode 自动追随，采用**写临时文件 + 原子 `rename`** 持久化，防止异常退出损坏快照；
+   - 以副本根目录（最近 `.git` 目录或 worktree `.git` 文件）为边界，同一 Git 仓库的多份 clone 与多个 worktree 严格隔离，同一副本内的根目录与子目录共享会话；
+   - 旧版 `<16位hash>` 目录采用**原地纳管、不搬移、不重写**策略，100% 兼容并支持无损回退；
    - 每个 Workspace 对应多个 flat Sessions，不存在树状嵌套；
    - 每个 `SessionInstance` 拥有独立的对话上下文历史、视口缓冲区、未提交草稿与独立的 `AbortController` 中断句柄（透传至 `run_command`、`grep_search`、`fetch_url` 等底层工具）；
    - 共享 `ToolDispatcher` 内置按规范真实路径隔离的**文件级异步互斥锁（Per-File Mutex）**，多会话并发修改同一文件时自动串行排队，修改不同文件时完全并发无阻塞。
@@ -128,11 +130,11 @@
    彻底废弃模糊的单字母短参数，定义语义明晰的顶层指令：
    - `/new [name]`：新建并切入新会话；
    - `/switch [id]`：快速切换会话（空参弹出交互式选择浮层，或在输入框为空时按 `Tab` 键快速轮巡）；
-   - `/sessions`：查看所有活跃会话与磁盘归档快照；
+   - `/sessions [relink|prune]`：查看活跃会话与磁盘归档快照，或执行跨盘工作区重绑与孤儿工作区安全清理；
    - `/rename [name]`：重命名当前活动会话；
    - `/close [id]`：关闭并释放指定会话内存（自动平滑回退至相邻会话）；
    - `/save [name]`：命名持久化快照至磁盘；
-   - `/resume [id]`：从磁盘快照唤醒恢复会话；
+   - `/resume [id|--all]`：从磁盘快照唤醒恢复会话（`--all` 支持跨工作区查找恢复，孤儿路径标注 `[missing]`）；
    - `/delete [id]`：删除磁盘快照（支持批量选择模态框与 `/delete all`）；
    - `/export [id]`：导出对话记录为 Markdown 报告。
 
@@ -297,7 +299,7 @@ sequenceDiagram
 
 ## 5. 存储架构与零工作区污染设计
 
-所有持久化文件统一归档至用户主目录 `~/.qingmei/`：
+所有持久化文件统一归档至用户主目录 `<QINGMEI_HOME>`（默认为 `~/.qingmei/`，支持通过环境变量 `QINGMEI_HOME` 统一覆盖）：
 
 ```text
 ~/.qingmei/
@@ -305,14 +307,23 @@ sequenceDiagram
 ├── mcp.json               # MCP 服务器配置 (stdio 进程命令与环境变量)
 ├── QINGMEI.md             # 用户全局指令 (跨项目通用原则)
 ├── sessions/              # 多会话平铺快照仓库
-│   └── <workspace-hash>/  # 按工作区路径 Hash 隔离
-│       ├── sess_xxxx.json # 会话上下文与运行快照
-│       └── sess_yyyy.json
+│   ├── workspaces.json    # 工作区双哈希索引 (byPath + byInode, 原子写)
+│   ├── <name>_<8位hex>/   # 新建工作区稳定内部 ID (可读且唯一)
+│   │   ├── sess_xxxx.json # 会话上下文与运行快照
+│   │   └── sess_yyyy.json
+│   └── <legacy-16-hash>/  # 旧版目录原地保留并纳管 (不搬移、不重写)
 ├── export/                # /export 指令导出的 Markdown 报告
 └── skills/                # 全局自定义技能仓库 (SKILL.md)
     └── <skill-name>/
         └── SKILL.md
 ```
+
+**弹性工作区索引与迁移机制**：
+- **副本级隔离**：向上探测最近的 `.git`（普通仓库目录或 worktree 文件）作为副本根 `rootPath`，确保多 clone / 多 worktree 严格隔离，同时同副本内根目录与子目录共享会话。
+- **O(1) 查找与同盘自动追随**：常规打开通过 `byPath[rootPath]` 精确命中；目录同盘移动/重命名未命中路径时，通过 `byInode["dev:ino"]`（基于 `bigint` stat）进行 O(1) 自动重绑，并施加三重防误绑校验：① 旧路径已消失；② `birthtimeMs` 一致性（容差 1000ms，防止 inode 复用）；③ 可选 `gitFingerprint`（零子进程读取 `.git/config` `origin` URL）不冲突；虚拟/网络文件系统（`dev=0`/`ino=0`）自动跳过 inode 匹配。
+- **惰性登记**：仅在首次写入快照时创建工作区目录并登记 `workspaces.json`，只读查询不产生临时垃圾条目。
+- **旧版无损兼容**：首次升级且 `workspaces.json` 缺失时，一次性只读扫描现有子目录并原地纳管（绝不重命名旧目录或改写旧 `sess_*.json`）；同仓库旧根/子目录冲突时全部保留不丢失，支持 100% 无损回退旧版。
+- **REPL 兜底管理**：跨盘拷贝等 inode 变更场景通过 `/resume --all` 或 `/sessions relink` 交互式衔接；孤儿清理 `/sessions prune` 强制使用多选弹窗展示完整原路径并二次确认，避免误删未挂载外接盘上的会话。
 
 ---
 

@@ -5,11 +5,20 @@ import { SessionInstance, SessionInstanceConfig } from './instance.js';
 import { SessionStatus, SessionSummary } from './types.js';
 import {
   SessionSnapshot,
+  CrossWorkspaceSessionSnapshot,
+  RelinkWorkspaceResult,
+  PruneWorkspacesResult,
   listSessionSnapshots,
+  listAllSessionSnapshots,
+  listOtherWorkspaces,
+  relinkWorkspaceSessions,
+  listOrphanWorkspaces,
+  pruneWorkspacesByIds,
   loadSessionSnapshot,
   deleteSessionSnapshot,
   exportSessionToMarkdown,
 } from './storage.js';
+import { WorkspaceSummaryEntry } from './workspace_index.js';
 import { LLMClient } from '../llm/client.js';
 import { ToolDispatcher } from '../dispatcher.js';
 import { ContextManager } from '../context.js';
@@ -258,10 +267,7 @@ export class MultiSessionPool {
     return active.sessionManager.save(active.workingDirectory, usage.usedTokens, active.name);
   }
 
-  resumeSessionFromSnapshot(sessionIdOrName: string): SessionInstance | null {
-    const snapshot = loadSessionSnapshot(this.config.workingDirectory, sessionIdOrName);
-    if (!snapshot) return null;
-
+  resumeSessionFromSnapshotObject(snapshot: SessionSnapshot): SessionInstance {
     // Check if already open in memory
     const existing = this.sessions.get(snapshot.id);
     if (existing) {
@@ -278,8 +284,34 @@ export class MultiSessionPool {
     return session;
   }
 
+  resumeSessionFromSnapshot(sessionIdOrName: string): SessionInstance | null {
+    const snapshot = loadSessionSnapshot(this.config.workingDirectory, sessionIdOrName);
+    if (!snapshot) return null;
+    return this.resumeSessionFromSnapshotObject(snapshot);
+  }
+
   listSavedSnapshots(): SessionSnapshot[] {
     return listSessionSnapshots(this.config.workingDirectory);
+  }
+
+  listAllSavedSnapshots(): CrossWorkspaceSessionSnapshot[] {
+    return listAllSessionSnapshots();
+  }
+
+  listOtherWorkspaces(): WorkspaceSummaryEntry[] {
+    return listOtherWorkspaces(this.config.workingDirectory);
+  }
+
+  relinkWorkspace(sourceWorkspaceId: string): RelinkWorkspaceResult | null {
+    return relinkWorkspaceSessions(sourceWorkspaceId, this.config.workingDirectory);
+  }
+
+  listOrphanWorkspaces(): WorkspaceSummaryEntry[] {
+    return listOrphanWorkspaces(this.config.workingDirectory);
+  }
+
+  pruneOrphanWorkspaces(workspaceIds: string[]): PruneWorkspacesResult {
+    return pruneWorkspacesByIds(workspaceIds, this.config.workingDirectory);
   }
 
   deleteSavedSnapshot(sessionIdOrName: string): boolean {

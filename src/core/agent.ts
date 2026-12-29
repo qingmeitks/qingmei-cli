@@ -8,12 +8,16 @@ import { MultiSessionPool } from './session/pool.js';
 import { SessionInstance } from './session/instance.js';
 import {
   SessionSnapshot,
+  CrossWorkspaceSessionSnapshot,
+  RelinkWorkspaceResult,
+  PruneWorkspacesResult,
   loadSessionSnapshot,
   listSessionSnapshots,
   deleteSessionSnapshot,
   deleteAllSessionSnapshots,
   exportSessionToMarkdown,
 } from './session/storage.js';
+import { WorkspaceSummaryEntry } from './session/workspace_index.js';
 
 import { SkillManager } from '../skills/manager.js';
 import { MCPManager } from '../mcp/manager.js';
@@ -170,8 +174,32 @@ export class QingmeiAgent {
     return Boolean(resumed);
   }
 
+  resumeSessionSnapshot(snapshot: SessionSnapshot): SessionInstance {
+    return this.pool.resumeSessionFromSnapshotObject(snapshot);
+  }
+
   listSessions(): SessionSnapshot[] {
     return this.pool.listSavedSnapshots();
+  }
+
+  listAllSessions(): CrossWorkspaceSessionSnapshot[] {
+    return this.pool.listAllSavedSnapshots();
+  }
+
+  listOtherWorkspaces(): WorkspaceSummaryEntry[] {
+    return this.pool.listOtherWorkspaces();
+  }
+
+  relinkWorkspace(sourceWorkspaceId: string): RelinkWorkspaceResult | null {
+    return this.pool.relinkWorkspace(sourceWorkspaceId);
+  }
+
+  listOrphanWorkspaces(): WorkspaceSummaryEntry[] {
+    return this.pool.listOrphanWorkspaces();
+  }
+
+  pruneOrphanWorkspaces(workspaceIds: string[]): PruneWorkspacesResult {
+    return this.pool.pruneOrphanWorkspaces(workspaceIds);
   }
 
   deleteSession(sessionId: string): boolean {
