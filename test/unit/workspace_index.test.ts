@@ -417,4 +417,23 @@ describe('Resilient Workspace Index & Legacy Adoption', () => {
     // 1 cached read for listing + 1 bypassed read inside removeWorkspacesFromIndex
     expect(indexReads).toBeLessThanOrEqual(2);
   });
+
+  it('stops upward .git lookup at GIT_CEILING_DIRECTORIES', () => {
+    const outerRepo = path.join(tmpRoot, 'ceiling-outer');
+    const nestedDir = path.join(outerRepo, 'sandbox', 'project');
+    fs.mkdirSync(path.join(outerRepo, '.git'), { recursive: true });
+    fs.mkdirSync(nestedDir, { recursive: true });
+
+    const prevCeiling = process.env.GIT_CEILING_DIRECTORIES;
+    try {
+      delete process.env.GIT_CEILING_DIRECTORIES;
+      expect(resolveWorkspaceRoot(nestedDir)).toBe(resolveCanonicalPath(outerRepo));
+
+      process.env.GIT_CEILING_DIRECTORIES = outerRepo;
+      expect(resolveWorkspaceRoot(nestedDir)).toBe(resolveCanonicalPath(nestedDir));
+    } finally {
+      if (prevCeiling === undefined) delete process.env.GIT_CEILING_DIRECTORIES;
+      else process.env.GIT_CEILING_DIRECTORIES = prevCeiling;
+    }
+  });
 });

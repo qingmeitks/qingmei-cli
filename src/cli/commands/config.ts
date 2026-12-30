@@ -12,7 +12,7 @@ import {
 
 import {
   SUPPORTED_PROVIDERS,
-  CONFIG_PATH,
+  getConfigPath,
 } from '../../config/defaults.js';
 
 import { LLMClient, parseModelMetadataFromId } from '../../core/llm/client.js';
@@ -174,7 +174,7 @@ export async function runConfigInitWizard(): Promise<QingmeiConfig> {
     },
   });
 
-  p.outro(chalk.green(`Configuration saved to ${CONFIG_PATH}`));
+  p.outro(chalk.green(`Configuration saved to ${getConfigPath()}`));
   return updated;
 }
 
@@ -182,7 +182,7 @@ export async function runConfigInitWizard(): Promise<QingmeiConfig> {
 export function printConfigList(): void {
   const config = loadConfig();
   console.log(chalk.bold('\nQingmei Global Configuration:'));
-  console.log(chalk.dim(`Config file: ${CONFIG_PATH}\n`));
+  console.log(chalk.dim(`Config file: ${getConfigPath()}\n`));
   console.log(`Active Provider: ${chalk.cyan(config.activeProvider)}`);
   console.log(`Active Model:    ${chalk.cyan(config.activeModel)}`);
   console.log(`Security Mode:   ${chalk.cyan(config.securityMode)}\n`);
@@ -211,6 +211,13 @@ export function configSet(key: string, value: string): void {
     config.activeModel = value;
   } else if (key === 'securityMode') {
     config.securityMode = value as any;
+  } else if (key === 'thinkingEffort') {
+    const validEfforts = ['off', 'low', 'medium', 'high'];
+    if (!validEfforts.includes(value)) {
+      console.log(chalk.red(`Invalid thinkingEffort "${value}". Allowed values: ${validEfforts.join(', ')}`));
+      return;
+    }
+    config.thinkingEffort = value as any;
   } else if (key.startsWith('providers.')) {
     const parts = key.split('.');
     const pId = parts[1];
@@ -238,6 +245,8 @@ export function configGet(key: string): void {
     console.log(config.activeModel);
   } else if (key === 'securityMode') {
     console.log(config.securityMode);
+  } else if (key === 'thinkingEffort') {
+    console.log(config.thinkingEffort || 'medium');
   } else if (key.startsWith('providers.')) {
     const parts = key.split('.');
     const pId = parts[1];

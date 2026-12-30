@@ -1,5 +1,6 @@
 import fs from 'fs';
-import { MCP_CONFIG_PATH, QINGMEI_HOME } from '../config/defaults.js';
+import { getMcpConfigPath, getQingmeiHome } from '../config/defaults.js';
+import { atomicWriteFileSync } from '../core/utils/atomic_write.js';
 import { MCPConfigFile, MCPServerConfig, MCPServerInfo } from './types.js';
 import { MCPClientInstance } from './client.js';
 import { mcpToolToAgentTool } from './adapter.js';
@@ -12,10 +13,11 @@ export class MCPManager {
 
   loadConfig(): MCPConfigFile {
     try {
-      if (!fs.existsSync(MCP_CONFIG_PATH)) {
+      const mcpConfigPath = getMcpConfigPath();
+      if (!fs.existsSync(mcpConfigPath)) {
         return { mcpServers: {} };
       }
-      const content = fs.readFileSync(MCP_CONFIG_PATH, 'utf-8');
+      const content = fs.readFileSync(mcpConfigPath, 'utf-8');
       return JSON.parse(content);
     } catch {
       return { mcpServers: {} };
@@ -23,10 +25,11 @@ export class MCPManager {
   }
 
   saveConfig(config: MCPConfigFile): void {
-    if (!fs.existsSync(QINGMEI_HOME)) {
-      fs.mkdirSync(QINGMEI_HOME, { recursive: true });
+    const homeDir = getQingmeiHome();
+    if (!fs.existsSync(homeDir)) {
+      fs.mkdirSync(homeDir, { recursive: true });
     }
-    fs.writeFileSync(MCP_CONFIG_PATH, JSON.stringify(config, null, 2), 'utf-8');
+    atomicWriteFileSync(getMcpConfigPath(), JSON.stringify(config, null, 2));
   }
 
   async addServer(name: string, serverConfig: MCPServerConfig): Promise<void> {
