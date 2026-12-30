@@ -94,6 +94,16 @@ export function isValidInode(identity?: Partial<Pick<WorkspaceDirIdentity, 'dev'
  */
 export function resolveWorkspaceRoot(cwd: string): string {
   const canonicalCwd = resolveCanonicalPath(cwd);
+  const rawCeiling = process.env.GIT_CEILING_DIRECTORIES || '';
+  const ceilingDirs = new Set<string>();
+  if (rawCeiling) {
+    for (const entry of rawCeiling.split(path.delimiter)) {
+      const trimmed = entry.trim();
+      if (trimmed) {
+        ceilingDirs.add(resolveCanonicalPath(trimmed));
+      }
+    }
+  }
   let current = canonicalCwd;
 
   while (true) {
@@ -105,7 +115,7 @@ export function resolveWorkspaceRoot(cwd: string): string {
       // Ignore permission errors while walking upward
     }
     const parent = path.dirname(current);
-    if (parent === current) {
+    if (parent === current || ceilingDirs.has(parent)) {
       return canonicalCwd;
     }
     current = parent;
