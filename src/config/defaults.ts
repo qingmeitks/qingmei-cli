@@ -30,6 +30,10 @@ export function getGlobalInstructionsPath(): string {
   return path.join(getQingmeiHome(), 'QINGMEI.md');
 }
 
+export function getGlobalAgentsPath(): string {
+  return path.join(getQingmeiHome(), 'AGENTS.md');
+}
+
 export const QINGMEI_HOME = path.join(os.homedir(), '.qingmei');
 export const CONFIG_PATH = path.join(QINGMEI_HOME, 'config.json');
 export const MCP_CONFIG_PATH = path.join(QINGMEI_HOME, 'mcp.json');
@@ -37,6 +41,7 @@ export const SKILLS_DIR = path.join(QINGMEI_HOME, 'skills');
 export const SESSIONS_DIR = path.join(QINGMEI_HOME, 'sessions');
 export const EXPORT_DIR = path.join(QINGMEI_HOME, 'export');
 export const GLOBAL_INSTRUCTIONS_PATH = path.join(QINGMEI_HOME, 'QINGMEI.md');
+export const GLOBAL_AGENTS_PATH = path.join(QINGMEI_HOME, 'AGENTS.md');
 
 
 export interface ProviderDefinition {

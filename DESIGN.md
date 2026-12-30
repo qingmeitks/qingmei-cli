@@ -180,8 +180,8 @@ Unlike traditional CLI tools that lock the terminal while executing long-running
 ### 3.4 Layered Instructions & Context Engine
 
 1. **3-Layer Directives Composition**:
-   - **Global Directives**: `~/.qingmei/QINGMEI.md` (cross-workspace preferences).
-   - **Workspace Directives**: `./AGENTS.md` (project-specific rules).
+   - **Global Directives**: Optional (not auto-created) under `~/.qingmei/`; first matching non-empty file wins (`AGENTS.override.md` > `AGENTS.md` > `agents.md` > `AGENTS.markdown` > legacy `QINGMEI.md`).
+   - **Workspace Directives**: Hierarchical `AGENTS.md` / `AGENTS.override.md` (plus `agents.md` / `AGENTS.markdown` fallbacks) discovered from the nearest Git root down to `cwd`, with canonical deduplication and a shared 64 KiB UTF-8-safe byte budget.
    - **Dynamic Skill Directives**: `SKILL.md` (activated on-demand).
 2. **Runtime Meta-Context Injection**:
    - Injects runtime provider, active model ID, context window limit, slash commands, and available model catalog directly into the System Prompt. Eliminates redundant codebase scans when querying CLI status.
@@ -290,7 +290,8 @@ All persistent files reside within `<QINGMEI_HOME>` (default `~/.qingmei/`, over
 ~/.qingmei/
 ├── config.json            # Global settings (provider, model, mode, reasoning effort)
 ├── mcp.json               # MCP server definitions
-├── QINGMEI.md             # Global user instructions
+├── AGENTS.md              # Optional global AGENTS.md (not auto-created; supports AGENTS.override.md)
+├── QINGMEI.md             # Optional legacy global instructions (fallback when AGENTS.* absent)
 ├── sessions/              # Flat session snapshot repository
 │   ├── workspaces.json    # Dual-hash workspace index (byPath + byInode, atomic write)
 │   ├── <name>_<8hex>/     # Stable readable ID for newly created workspaces

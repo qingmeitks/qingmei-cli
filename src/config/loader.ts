@@ -18,7 +18,6 @@ import {
   getQingmeiHome,
   getSessionsDir,
   getSkillsDir,
-  getGlobalInstructionsPath,
 } from './defaults.js';
 import { parseModelMetadataFromId } from '../core/llm/client.js';
 import { atomicWriteFileSync } from '../core/utils/atomic_write.js';
@@ -30,7 +29,6 @@ export function ensureQingmeiEnvironment(): void {
   const mcpPath = getMcpConfigPath();
   const skillsDir = getSkillsDir();
   const sessionsDir = getSessionsDir();
-  const globalInstructionsPath = getGlobalInstructionsPath();
 
   // 1. Create directory structure if missing
   if (!fs.existsSync(homeDir)) {
@@ -57,18 +55,6 @@ export function ensureQingmeiEnvironment(): void {
       mcpServers: {},
     };
     fs.writeFileSync(mcpPath, JSON.stringify(defaultMcpConfig, null, 2), 'utf-8');
-  }
-
-  // 4. Initialize default QINGMEI.md if missing
-  if (!fs.existsSync(globalInstructionsPath)) {
-    const defaultGlobalInstructions = `# Global User Directives (QINGMEI.md)
-
-Write your personal preferences and global coding standards here:
-- Prefer concise, truthful, and high-density explanations.
-- Follow strict typing and clean architecture.
-- Do not add unnecessary comments; explain only non-obvious logic.
-`;
-    fs.writeFileSync(globalInstructionsPath, defaultGlobalInstructions, 'utf-8');
   }
 }
 

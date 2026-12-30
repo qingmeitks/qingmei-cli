@@ -1,16 +1,40 @@
-import fs from 'fs';
-import path from 'path';
 import { ChatMessage } from './llm/types.js';
 import { ModelMetadata, CompactionConfig } from '../config/types.js';
 import { SkillManager } from '../skills/manager.js';
-import { getGlobalInstructionsPath } from '../config/defaults.js';
 import {
   compactDialogueHistory,
   compactDialogueHistoryWithLLM,
   sanitizeMessageSequence,
   CompactionResult,
 } from './context/compressor.js';
+import {
+  loadLayeredInstructions,
+  discoverGlobalInstructions,
+  discoverProjectInstructions,
+  formatInstructionSources,
+  LoadedInstructions,
+  InstructionSource,
+  InstructionScope,
+  LoadInstructionsOptions,
+} from './context/instructions.js';
 import type { LLMClient } from './llm/client.js';
+
+export type {
+  LoadedInstructions,
+  InstructionSource,
+  InstructionScope,
+  LoadInstructionsOptions,
+};
+export {
+  loadLayeredInstructions,
+  discoverGlobalInstructions,
+  discoverProjectInstructions,
+  formatInstructionSources,
+  truncateUtf8ByBytes,
+  AGENTS_FILE_CANDIDATES,
+  GLOBAL_INSTRUCTION_CANDIDATES,
+  DEFAULT_INSTRUCTIONS_MAX_BYTES,
+} from './context/instructions.js';
 
 export interface ContextOptions {
   workingDirectory: string;
@@ -114,43 +138,26 @@ export class ContextManager {
   }
 
   /**
-   * Read global user constraints from ~/.qingmei/QINGMEI.md
+   * Load layered global and project instruction files with deduplication and byte budget.
    */
-  readGlobalInstructions(): string | null {
-    try {
-      const globalInstructionsPath = getGlobalInstructionsPath();
-      if (fs.existsSync(globalInstructionsPath)) {
-        const content = fs.readFileSync(globalInstructionsPath, 'utf-8').trim();
-        return content || null;
-      }
-      return null;
-    } catch {
-      return null;
-    }
+  getLoadedInstructions(): LoadedInstructions {
+    return loadLayeredInstructions(this.options.workingDirectory);
   }
 
   /**
-   * Read project-level constraints from ./AGENTS.md or ./agents.md
+   * Read global user constraints from ~/.qingmei/QINGMEI.md and ~/.qingmei/AGENTS.md
+   */
+  readGlobalInstructions(): string | null {
+    return formatInstructionSources(discoverGlobalInstructions());
+  }
+
+  /**
+   * Read project-level constraints from project root down to workingDirectory
    */
   readProjectInstructions(): string | null {
-    try {
-      const cwd = this.options.workingDirectory;
-      const candidates = [
-        path.join(cwd, 'AGENTS.md'),
-        path.join(cwd, 'agents.md'),
-        path.join(cwd, 'AGENTS.markdown'),
-      ];
-
-      for (const file of candidates) {
-        if (fs.existsSync(file)) {
-          const content = fs.readFileSync(file, 'utf-8').trim();
-          if (content) return content;
-        }
-      }
-      return null;
-    } catch {
-      return null;
-    }
+    return formatInstructionSources(
+      discoverProjectInstructions(this.options.workingDirectory).sources
+    );
   }
 
   /**
@@ -172,19 +179,27 @@ export class ContextManager {
       `4. Avoid verbose pleasantries; focus directly on solving the user's request.`,
     ];
 
-    // 1. Inject Global Instructions (~/.qingmei/QINGMEI.md)
-    const globalInstructions = this.readGlobalInstructions();
+    const loaded = this.getLoadedInstructions();
+
+    // 1. Inject Global Instructions (~/.qingmei/QINGMEI.md and/or ~/.qingmei/AGENTS.md)
+    const globalInstructions = formatInstructionSources(loaded.globalSources);
     if (globalInstructions) {
+      const label = loaded.globalSources.map((s) => s.displayPath).join(', ');
       parts.push(``);
-      parts.push(`# Global User Directives (~/.qingmei/QINGMEI.md):`);
+      parts.push(`# Global User Directives (${label}):`);
       parts.push(globalInstructions);
     }
 
-    // 2. Inject Project Instructions (./AGENTS.md)
-    const projectInstructions = this.readProjectInstructions();
+    // 2. Inject Project Instructions (hierarchical AGENTS.md from project root to cwd)
+    const projectInstructions = formatInstructionSources(loaded.projectSources);
     if (projectInstructions) {
       parts.push(``);
       parts.push(`# Project Guidelines (AGENTS.md):`);
+      if (loaded.projectSources.length > 1) {
+        parts.push(
+          `Note: Multiple project instruction files were discovered from project root to current directory; later (closer) files take precedence.`
+        );
+      }
       parts.push(projectInstructions);
     }
 

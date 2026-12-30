@@ -58,8 +58,8 @@
 - **Model Context Protocol (MCP)**: Native support for MCP Tools, Resources, and Prompts over `stdio` process sandboxes and remote `sse` transports, with automatic namespace isolation (`mcp__<server>__<tool>`).
 - **Skill Extension Engine**: Standard `SKILL.md` parser and global skill registry in `~/.qingmei/skills/` with hot-pluggable injection.
 - **Layered Instruction Rules**:
-  - Global user constraints: `~/.qingmei/QINGMEI.md` (applies across all projects)
-  - Project workspace constraints: `./AGENTS.md` (applies to the current repo)
+  - Global user constraints: `~/.qingmei/AGENTS.md` (optional, not auto-created; first match wins: `AGENTS.override.md` > `AGENTS.md` > `agents.md` > `AGENTS.markdown` > `QINGMEI.md`)
+  - Project workspace constraints: hierarchical `AGENTS.md` / `AGENTS.override.md` from Git root down to current directory (closer files take precedence)
   - Active skill protocols: `SKILL.md` (injected on-demand when enabled)
 - **Zero Workspace Pollution**: 100% global configuration and session storage isolated in `~/.qingmei/`. Your project repositories stay completely clean.
 
