@@ -5,3 +5,4 @@ dist/
 .env
 .env.local
 .qingmei/
+.e2e-tmp/

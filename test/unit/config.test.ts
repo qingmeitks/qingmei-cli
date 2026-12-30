@@ -1,4 +1,7 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import {
   getEffectiveProviderConfig,
   getModelMetadata,
@@ -6,6 +9,7 @@ import {
   getProviderModels,
   ensureQingmeiEnvironment,
 } from '../../src/config/loader.js';
+import { printConfigList, configSet, configGet } from '../../src/cli/commands/config.js';
 
 import {
   extractModelsFromErrorMessage,
@@ -322,6 +326,44 @@ describe('Config Loader & Model Metadata', () => {
 
     expect(mockConfig.trustedWorkspaces).toContain('/Users/test/workspace/project-a');
     expect(mockConfig.trustedWorkspaces?.length).toBe(2);
+  });
+
+  it('should respect dynamic QINGMEI_HOME in config CLI helpers and support thinkingEffort', () => {
+    const tempHome = fs.mkdtempSync(path.join(os.tmpdir(), 'qingmei-cfg-cli-'));
+    const prevHome = process.env.QINGMEI_HOME;
+    const prevCfgPath = process.env.QINGMEI_CONFIG_PATH;
+    process.env.QINGMEI_HOME = tempHome;
+    delete process.env.QINGMEI_CONFIG_PATH;
+
+    const logs: string[] = [];
+    const logSpy = vi.spyOn(console, 'log').mockImplementation((...args) => {
+      logs.push(args.join(' '));
+    });
+
+    try {
+      const expectedConfigPath = path.join(tempHome, 'config.json');
+      printConfigList();
+      expect(logs.join('\n')).toContain(expectedConfigPath);
+
+      logs.length = 0;
+      configSet('thinkingEffort', 'high');
+      configGet('thinkingEffort');
+      expect(logs.at(-1)).toBe('high');
+
+      logs.length = 0;
+      configSet('thinkingEffort', 'invalid-level');
+      expect(logs.join('\n')).toContain('Invalid thinkingEffort');
+      logs.length = 0;
+      configGet('thinkingEffort');
+      expect(logs.at(-1)).toBe('high');
+    } finally {
+      logSpy.mockRestore();
+      if (prevHome === undefined) delete process.env.QINGMEI_HOME;
+      else process.env.QINGMEI_HOME = prevHome;
+      if (prevCfgPath === undefined) delete process.env.QINGMEI_CONFIG_PATH;
+      else process.env.QINGMEI_CONFIG_PATH = prevCfgPath;
+      fs.rmSync(tempHome, { recursive: true, force: true });
+    }
   });
 });
 

@@ -1,6 +1,10 @@
 import { describe, it, expect } from 'vitest';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import { mcpToolToAgentTool } from '../../src/mcp/adapter.js';
 import { MCPClientInstance } from '../../src/mcp/client.js';
+import { MCPManager } from '../../src/mcp/manager.js';
 
 describe('MCP Adapter & Tool Conversion', () => {
   const dummyClient = new MCPClientInstance('test-server', {
@@ -64,5 +68,28 @@ describe('MCP Adapter & Tool Conversion', () => {
       inputSchema: { type: 'object', properties: {} },
     };
     expect(mcpToolToAgentTool('ops', annotatedDestructive as any, dummyClient).securityLevel).toBe('dangerous');
+  });
+
+  it('should read and write mcp.json dynamically under QINGMEI_HOME', async () => {
+    const prevHome = process.env.QINGMEI_HOME;
+    const tempHome = fs.mkdtempSync(path.join(os.tmpdir(), 'qingmei-mcp-home-'));
+    process.env.QINGMEI_HOME = tempHome;
+    try {
+      const manager = new MCPManager();
+      await manager.addServer('qa-dynamic', { command: 'echo', args: ['ok'] });
+
+      const mcpFile = path.join(tempHome, 'mcp.json');
+      expect(fs.existsSync(mcpFile)).toBe(true);
+      const loaded = manager.loadConfig();
+      expect(loaded.mcpServers['qa-dynamic']).toEqual({ command: 'echo', args: ['ok'] });
+
+      const removed = await manager.removeServer('qa-dynamic');
+      expect(removed).toBe(true);
+      expect(manager.loadConfig().mcpServers['qa-dynamic']).toBeUndefined();
+    } finally {
+      if (prevHome === undefined) delete process.env.QINGMEI_HOME;
+      else process.env.QINGMEI_HOME = prevHome;
+      fs.rmSync(tempHome, { recursive: true, force: true });
+    }
   });
 });

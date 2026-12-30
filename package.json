@@ -1,6 +1,6 @@
 {
   "name": "@qingmeitks/cli",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "description": "Adaptive, Lightweight, and Multi-Session Agentic AI CLI with 1M+ Context, Zero Pollution, and MCP/Skills Extensibility",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -14,8 +14,6 @@
     "README.zh-CN.md",
     "CHANGELOG.md",
     "CHANGELOG.zh-CN.md",
-    "DESIGN.md",
-    "DESIGN.zh-CN.md",
     "LICENSE"
   ],
   "publishConfig": {
@@ -36,6 +34,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:e2e": "node scripts/e2e/run.mjs",
     "prepublishOnly": "npm run build && npm test"
   },
   "keywords": [

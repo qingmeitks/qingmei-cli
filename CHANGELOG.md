@@ -13,6 +13,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.1.7] - 2026-12-30
+
+### Added
+- **Workspace-Jailed Local Automated E2E Suite (`npm run test:e2e`)**:
+  - Added `scripts/e2e/run.mjs`, `scripts/e2e/mock_llm.mjs`, and `scripts/e2e/pty_driver.py` with zero new npm dependencies.
+  - Enforced 4 hard containment layers: workspace-only `.e2e-tmp/` temp root, full environment jailing (`HOME`, `QINGMEI_HOME`, `TMPDIR`, `XDG_*`, `GIT_CONFIG_GLOBAL`, npm cache/logs), macOS `sandbox-exec` kernel write jail, and pre/post host `~/.qingmei` integrity verification.
+  - Covers `npm pack` tarball whitelist audit, CLI subcommands, Headless/CI mode (`-p`, `--json`, piped stdin, `429` retry), security red lines (path traversal, symlink escape, catastrophic shell block, SSRF), built-in tools & CRLF preservation, interactive PTY Diff/Undo, multi-session switching, and `v0.1.6` session resilience (`byInode` rename rebind, worktree isolation, `SIGTERM` crash recovery & startup resume notice).
+- **CLI `thinkingEffort` Config Support**:
+  - Added `thinkingEffort` (`off | low | medium | high`) with validation to `qingmei config set` and `qingmei config get`.
+- **Standard `GIT_CEILING_DIRECTORIES` Support**:
+  - Updated `resolveWorkspaceRoot()` in `src/core/session/workspace_index.ts` to stop upward `.git` traversal at `GIT_CEILING_DIRECTORIES` boundaries.
+
+### Changed & Fixed
+- **Completed Dynamic `QINGMEI_HOME` Path Resolution & Atomic MCP Writes**:
+  - Replaced remaining static `CONFIG_PATH`, `MCP_CONFIG_PATH`, and `QINGMEI_HOME` references in `src/cli/commands/config.ts`, `src/cli/commands/mcp.ts`, and `src/mcp/manager.ts` with dynamic `getConfigPath()`, `getMcpConfigPath()`, and `getQingmeiHome()`.
+  - Updated `MCPManager.saveConfig()` to write `mcp.json` atomically via `atomicWriteFileSync`.
+- **Global Unit Test Home Isolation**:
+  - Added `test/setup.ts` (registered in `vitest.config.ts`) to isolate `QINGMEI_HOME` per Vitest worker and clean it up in `afterAll`, preventing `npm test` from writing to the host `~/.qingmei/sessions/`.
+  - Added `afterAll` temp directory cleanup in `test/unit/multi_session_pool.test.ts` and regression unit tests for dynamic MCP/config paths, `thinkingEffort`, and `GIT_CEILING_DIRECTORIES`.
+- **Slimmer npm Package**:
+  - Excluded `DESIGN.md` and `DESIGN.zh-CN.md` from the npm package `files` whitelist (retained in GitHub) and bumped CLI version to `0.1.7`.
+
+---
+
 ## [0.1.6] - 2026-12-29
 
 ### Added

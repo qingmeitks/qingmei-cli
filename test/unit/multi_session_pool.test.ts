@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, afterAll } from 'vitest';
 import { MultiSessionPool } from '../../src/core/session/pool.js';
 import { ToolDispatcher } from '../../src/core/dispatcher.js';
 import { LLMClient } from '../../src/core/llm/client.js';
@@ -9,6 +9,9 @@ import os from 'os';
 
 describe('MultiSessionPool & Session Concurrency', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qingmei-pool-test-'));
+  afterAll(() => {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
   const model = getModelMetadata('deepseek-chat', 'deepseek');
   const mockLLMClient = new LLMClient({
     apiKey: 'mock-key',

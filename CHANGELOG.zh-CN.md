@@ -12,6 +12,30 @@
 
 ---
 
+## [0.1.7] - 2026-12-30
+
+### 新增特性 (Added)
+- **工作区强隔离本地全自动 E2E 测试套件（`npm run test:e2e`）**：
+  - 新增 `scripts/e2e/run.mjs`、`scripts/e2e/mock_llm.mjs` 与 `scripts/e2e/pty_driver.py`，零新增 npm 依赖。
+  - 实现 4 层硬隔离：工作区内 `.e2e-tmp/` 临时根目录、全量环境变量囚禁（`HOME`、`QINGMEI_HOME`、`TMPDIR`、`XDG_*`、`GIT_CONFIG_GLOBAL`、npm 缓存/日志）、macOS `sandbox-exec` 内核级写沙箱，以及运行前后宿主机 `~/.qingmei` 完整性校验。
+  - 覆盖 `npm pack` 白名单审计、非交互子命令、Headless/CI（`-p`、`--json`、管道、`429` 重试）、安全沙箱红线（路径穿越、软链接逃逸、灾难性命令硬拦截、SSRF）、核心工具与 CRLF 换行保留、PTY 交互式 Diff 弹窗/`/undo`、多会话切换以及 `v0.1.6` 会话韧性（`byInode` 移动自动追随、worktree 隔离、`SIGTERM` 崩溃恢复与启动提示）。
+- **CLI `thinkingEffort` 配置支持**：
+  - `qingmei config set` 与 `qingmei config get` 新增 `thinkingEffort`（`off | low | medium | high`）读写及参数校验。
+- **标准 `GIT_CEILING_DIRECTORIES` 支持**：
+  - `src/core/session/workspace_index.ts` 的 `resolveWorkspaceRoot()` 支持按 `GIT_CEILING_DIRECTORIES` 终止向上 `.git` 查找。
+
+### 优化与修复 (Changed & Fixed)
+- **补齐动态 `QINGMEI_HOME` 路径解析与 MCP 原子写入**：
+  - 修复 `src/cli/commands/config.ts`、`src/cli/commands/mcp.ts` 与 `src/mcp/manager.ts` 中残留的静态 `CONFIG_PATH`、`MCP_CONFIG_PATH`、`QINGMEI_HOME` 引用，统一改用 `getConfigPath()`、`getMcpConfigPath()`、`getQingmeiHome()`。
+  - `MCPManager.saveConfig()` 改为使用 `atomicWriteFileSync` 原子写入 `mcp.json`。
+- **单元测试全局隔离**：
+  - 新增 `test/setup.ts` 并在 `vitest.config.ts` 注册 `setupFiles`，每个测试进程独立隔离 `QINGMEI_HOME` 并在 `afterAll` 清理，杜绝 `npm test` 写入宿主机 `~/.qingmei/sessions/`。
+  - 为 `test/unit/multi_session_pool.test.ts` 补充 `afterAll` 清理，并新增 MCP/Config 动态路径、`thinkingEffort` 与 `GIT_CEILING_DIRECTORIES` 回归单测。
+- **npm 包体精简**：
+  - 从 npm `files` 白名单移除 `DESIGN.md` 与 `DESIGN.zh-CN.md`（GitHub 仓库内保留），同步 CLI 版本号至 `0.1.7`。
+
+---
+
 ## [0.1.6] - 2026-12-29
 
 ### 新增特性 (Added)

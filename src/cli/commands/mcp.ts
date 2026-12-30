@@ -1,5 +1,6 @@
 import chalk from 'chalk';
 import { MCPManager } from '../../mcp/manager.js';
+import { getMcpConfigPath } from '../../config/defaults.js';
 
 export async function mcpList(): Promise<void> {
   const manager = new MCPManager();
@@ -8,7 +9,7 @@ export async function mcpList(): Promise<void> {
   console.log(chalk.bold('\nModel Context Protocol (MCP) Servers:'));
 
   if (servers.length === 0) {
-    console.log(chalk.gray('  No MCP servers configured in ~/.qingmei/mcp.json\n'));
+    console.log(chalk.gray(`  No MCP servers configured in ${getMcpConfigPath()}\n`));
     console.log(
       chalk.dim('  To add a server: qingmei mcp add <name> --command "npx -y @modelcontextprotocol/server-filesystem ./ "\n')
     );
@@ -58,12 +59,12 @@ export async function mcpAdd(
       args,
       env: Object.keys(envMap).length > 0 ? envMap : undefined,
     });
-    console.log(chalk.green(`\nMCP stdio server '${name}' added to ~/.qingmei/mcp.json\n`));
+    console.log(chalk.green(`\nMCP stdio server '${name}' added to ${getMcpConfigPath()}\n`));
   } else if (options.url) {
     await manager.addServer(name, {
       url: options.url,
     });
-    console.log(chalk.green(`\nMCP SSE server '${name}' added to ~/.qingmei/mcp.json\n`));
+    console.log(chalk.green(`\nMCP SSE server '${name}' added to ${getMcpConfigPath()}\n`));
   } else {
     console.log(chalk.red('\nError: Please provide either --command (for stdio) or --url (for sse)\n'));
   }
@@ -75,7 +76,7 @@ export async function mcpRemove(name: string): Promise<void> {
   if (removed) {
     console.log(chalk.green(`\nMCP server '${name}' removed.\n`));
   } else {
-    console.log(chalk.yellow(`\nMCP server '${name}' not found in ~/.qingmei/mcp.json\n`));
+    console.log(chalk.yellow(`\nMCP server '${name}' not found in ${getMcpConfigPath()}\n`));
   }
 }
 
