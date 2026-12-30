@@ -107,11 +107,11 @@ npm link
 | :--- | :--- | :--- |
 | **`/new [name]`** | 新建并切入新会话 | `/new 接口重构` |
 | **`/switch [id]`** | 切换活动会话（空参弹出选择器，或在输入框为空时按 `Tab`） | `/switch 1` |
-| **`/sessions [relink|prune]`** | 查看会话/快照，或执行工作区重绑与孤儿清理 | `/sessions relink` |
+| **`/sessions [relink\|prune]`** | 查看会话/快照，或执行工作区重绑与孤儿清理 | `/sessions relink` |
 | **`/rename [name]`** | 重命名当前活动会话 | `/rename API设计` |
 | **`/close [id]`** | 关闭并释放指定会话内存 | `/close 2` |
 | **`/save [name]`** | 命名保存当前会话快照至磁盘 | `/save checkpoint-1` |
-| **`/resume [id|--all]`** | 从磁盘恢复会话（`--all` 跨工作区查找） | `/resume --all` |
+| **`/resume [id\|--all]`** | 从磁盘恢复会话（`--all` 跨工作区查找） | `/resume --all` |
 | **`/delete [id]`** | 从磁盘删除指定会话快照（支持 `/delete all` 一键清空） | `/delete sess_123` |
 | **`/export [id]`** | 导出会话为 Markdown 报告 | `/export` |
 | **`/mode [mode]`** | 快速切换运行模式（`interactive` 交互、`auto` 自动、`readonly` 只读、`chat` 纯对话） | `/mode auto` |
