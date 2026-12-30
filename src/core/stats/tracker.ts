@@ -3,7 +3,7 @@ import { TokenUsage } from '../llm/types.js';
 import { ToolActivityStats, TurnStats, UsageSummary, ActivitySummary } from './types.js';
 import { getModelPricing, calculateTokenCost, formatUsd, CostBreakdown } from './pricing.js';
 
-export const APP_VERSION = 'v0.1.7';
+export const APP_VERSION = 'v0.1.8';
 export const QINGMEI_LOGO_LINES = [
   '█▀█ █ █▄ █ █▀▀ █▀▄▀█ █▀▀ █',
   '▀▀█ █ █ ▀█ █▄█ █ ▀ █ ██▄ █',

@@ -184,8 +184,8 @@
 ### 3.4 三层指令规则与上下文管理 (Context Engine)
 
 1. **三层合成指令体系 (Layered Instructions)**：
-   - **全局用户偏好**：`~/.qingmei/QINGMEI.md`（跨工作区长期生效）；
-   - **项目级开发规范**：`./AGENTS.md`（特定工程根目录生效）；
+   - **全局用户偏好**：`~/.qingmei/` 下按需手动创建（不默认生成），采用互斥优先级 `AGENTS.override.md` > `AGENTS.md` > `agents.md` > `AGENTS.markdown` > `QINGMEI.md`（命中首个非空文件即止）；
+   - **项目级分层规范**：从最近的 Git 根目录（普通仓库或 worktree）到当前工作目录逐级加载 `AGENTS.md` / `AGENTS.override.md`（兼容 `agents.md` / `AGENTS.markdown`），基于规范路径去重并共享 64 KiB UTF-8 安全字节预算；
    - **技能动态指令**：激活的 `SKILL.md`（根据用户使用的技能按需装载）。
 2. **运行时元认知上下文注入 (Runtime Meta-Context)**：
    - 在 System Prompt 元数据区域显式注入：当前 Provider、活动模型名称、上下文窗口规格、可用斜杠命令及已配置可选模型列表；
@@ -305,7 +305,8 @@ sequenceDiagram
 ~/.qingmei/
 ├── config.json            # 全局配置 (当前厂商、模型、安全模式、思考强度等)
 ├── mcp.json               # MCP 服务器配置 (stdio 进程命令与环境变量)
-├── QINGMEI.md             # 用户全局指令 (跨项目通用原则)
+├── AGENTS.md              # 可选：用户全局 AGENTS.md (不默认生成，支持 AGENTS.override.md)
+├── QINGMEI.md             # 可选：旧版全局指令 (仅在无 AGENTS.* 时兜底)
 ├── sessions/              # 多会话平铺快照仓库
 │   ├── workspaces.json    # 工作区双哈希索引 (byPath + byInode, 原子写)
 │   ├── <name>_<8位hex>/   # 新建工作区稳定内部 ID (可读且唯一)

@@ -58,8 +58,8 @@
 - **Model Context Protocol (MCP) 深度集成**：原生支持基于 `stdio` 进程沙箱与 `sse` 远程端点的 MCP Tools、Resources 和 Prompts，自动隔离命名空间。
 - **Skill 技能扩展体系**：标准 `SKILL.md` 规范解析器，支持全局 `~/.qingmei/skills/` 技能仓库与热插拔注入。
 - **三层指令约束体系 (Layered Instructions)**：
-  - 全局用户约束：`~/.qingmei/QINGMEI.md`（跨项目生效）
-  - 项目根目录约束：`./AGENTS.md`（当前工作空间生效）
+  - 全局用户约束：`~/.qingmei/AGENTS.md`（按需手动创建，不默认生成；互斥优先级：`AGENTS.override.md` > `AGENTS.md` > `agents.md` > `AGENTS.markdown` > `QINGMEI.md`）
+  - 项目级分层约束：从 Git 根目录到当前目录逐级加载 `AGENTS.md` / `AGENTS.override.md`（越靠近当前目录优先级越高）
   - 技能扩展指令：激活的 `SKILL.md`（按需动态注入）
 - **零工作区污染**：100% 配置与数据隔离于全局 `~/.qingmei/` 目录，您的代码仓库保持极致纯净。
 

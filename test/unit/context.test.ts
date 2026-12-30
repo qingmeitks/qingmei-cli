@@ -29,6 +29,43 @@ describe('ContextManager & Prompt Assembly (QINGMEI.md & AGENTS.md)', () => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
+  it('should assemble global and hierarchical project AGENTS.md into System Prompt', () => {
+    const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'qingmei-home-test-'));
+    const tmpRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'qingmei-repo-test-'));
+    const prevHome = process.env.QINGMEI_HOME;
+    const prevCeiling = process.env.GIT_CEILING_DIRECTORIES;
+    process.env.QINGMEI_HOME = tmpHome;
+    process.env.GIT_CEILING_DIRECTORIES = path.dirname(tmpRepo);
+
+    try {
+      fs.writeFileSync(path.join(tmpHome, 'AGENTS.md'), 'Global directive alpha', 'utf-8');
+      fs.mkdirSync(path.join(tmpRepo, '.git'), { recursive: true });
+      const nestedDir = path.join(tmpRepo, 'apps', 'cli');
+      fs.mkdirSync(nestedDir, { recursive: true });
+      fs.writeFileSync(path.join(tmpRepo, 'AGENTS.md'), 'Repo directive beta', 'utf-8');
+      fs.writeFileSync(path.join(nestedDir, 'AGENTS.md'), 'Package directive gamma', 'utf-8');
+
+      const model = getModelMetadata('deepseek-chat', 'deepseek');
+      const contextManager = new ContextManager({
+        workingDirectory: nestedDir,
+        activeModel: model,
+      });
+
+      const prompt = contextManager.buildSystemPrompt();
+      expect(prompt).toContain('Global directive alpha');
+      expect(prompt).toContain('# Project Guidelines (AGENTS.md):');
+      expect(prompt).toContain('Repo directive beta');
+      expect(prompt).toContain('Package directive gamma');
+    } finally {
+      if (prevHome === undefined) delete process.env.QINGMEI_HOME;
+      else process.env.QINGMEI_HOME = prevHome;
+      if (prevCeiling === undefined) delete process.env.GIT_CEILING_DIRECTORIES;
+      else process.env.GIT_CEILING_DIRECTORIES = prevCeiling;
+      fs.rmSync(tmpHome, { recursive: true, force: true });
+      fs.rmSync(tmpRepo, { recursive: true, force: true });
+    }
+  });
+
   it('should accurately estimate token counts for mixed CJK, English and code', () => {
     expect(estimateTokenCount('')).toBe(0);
 

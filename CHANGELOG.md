@@ -13,6 +13,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.1.8] - 2026-12-30
+
+### Added
+- **Global & Hierarchical Project `AGENTS.md` Support (`src/core/context/instructions.ts`)**:
+  - Added global instruction discovery under `<QINGMEI_HOME>` (`~/.qingmei/`) with exclusive precedence (`AGENTS.override.md` > `AGENTS.md` > `agents.md` > `AGENTS.markdown` > legacy `QINGMEI.md`).
+  - Added hierarchical project `AGENTS.md` / `AGENTS.override.md` discovery from the nearest Git root (clone directory or worktree file) down to `cwd`, with closer files taking precedence.
+  - Added `dev:ino` + canonical path deduplication (safe on symlinks, hardlinks, and case-insensitive filesystems), non-regular file resilience, and a shared 64 KiB UTF-8-safe byte budget.
+  - Exposed `ContextManager.getLoadedInstructions()` and `QingmeiAgent.getLoadedInstructions()` APIs along with unit test coverage (`test/unit/instructions.test.ts`).
+
+### Changed & Fixed
+- **Opt-In Global Instructions (No Auto-Generation)**:
+  - Removed automatic creation of default `~/.qingmei/QINGMEI.md` in `ensureQingmeiEnvironment()`. Both global `AGENTS.md` and `QINGMEI.md` are now strictly opt-in, and E2E tests `P2-1` and `P3-6` were updated accordingly.
+- **README Table Formatting**:
+  - Escaped pipe characters in README slash command tables for clean Markdown rendering.
+
+---
+
 ## [0.1.7] - 2026-12-30
 
 ### Added

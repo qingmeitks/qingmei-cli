@@ -506,7 +506,8 @@ async function main() {
       const cfgPath = path.join(qingmeiHome, 'config.json');
       assert.ok(fs.existsSync(cfgPath), 'config.json not created inside QINGMEI_HOME');
       assert.ok(fs.existsSync(path.join(qingmeiHome, 'mcp.json')), 'mcp.json not created inside QINGMEI_HOME');
-      assert.ok(fs.existsSync(path.join(qingmeiHome, 'QINGMEI.md')), 'QINGMEI.md not created inside QINGMEI_HOME');
+      assert.ok(!fs.existsSync(path.join(qingmeiHome, 'QINGMEI.md')), 'QINGMEI.md should not be auto-created inside QINGMEI_HOME');
+      assert.ok(!fs.existsSync(path.join(qingmeiHome, 'AGENTS.md')), 'AGENTS.md should not be auto-created inside QINGMEI_HOME');
       assert.ok(fs.existsSync(path.join(qingmeiHome, 'skills')), 'skills/ not created inside QINGMEI_HOME');
       assert.ok(fs.existsSync(path.join(qingmeiHome, 'sessions')), 'sessions/ not created inside QINGMEI_HOME');
       const mode = fs.statSync(cfgPath).mode & 0o777;
@@ -566,7 +567,7 @@ async function main() {
 
     // Configure mock provider & global instruction rule for Phases 3-6
     writeMockConfig({ securityMode: 'interactive', trustedWorkspaces: [repoDir] });
-    fs.appendFileSync(path.join(qingmeiHome, 'QINGMEI.md'), '\n- GLOBAL_QA_RULE: active\n', 'utf-8');
+    fs.writeFileSync(path.join(qingmeiHome, 'QINGMEI.md'), '- GLOBAL_QA_RULE: active\n', 'utf-8');
 
     // ================= Phase 3: Headless / CI Mode =================
     await test('P3-1', 'Headless -p returns deterministic reply', async () => {

@@ -1,7 +1,7 @@
 import { LLMClient } from './llm/client.js';
 import { ChatMessage, ToolCall } from './llm/types.js';
 import { ToolDispatcher } from './dispatcher.js';
-import { ContextManager, ContextUsage } from './context.js';
+import { ContextManager, ContextUsage, LoadedInstructions } from './context.js';
 import { CompactionResult } from './context/compressor.js';
 import { SessionManager } from './session.js';
 import { MultiSessionPool } from './session/pool.js';
@@ -146,6 +146,10 @@ export class QingmeiAgent {
 
   getContextUsage(): ContextUsage {
     return this.contextManager.getContextUsage(this.session.messages);
+  }
+
+  getLoadedInstructions(): LoadedInstructions {
+    return this.contextManager.getLoadedInstructions();
   }
 
   compactSession(): CompactionResult {
