@@ -12,6 +12,23 @@
 
 ---
 
+## [0.1.8] - 2026-12-30
+
+### 新增特性 (Added)
+- **全局与分层项目 `AGENTS.md` 支持（`src/core/context/instructions.ts`）**：
+  - 新增 `<QINGMEI_HOME>`（默认 `~/.qingmei/`）全局指令发现，采用互斥优先级：`AGENTS.override.md` > `AGENTS.md` > `agents.md` > `AGENTS.markdown` > 旧版 `QINGMEI.md`（命中首个非空文件即止）。
+  - 新增项目级分层 `AGENTS.md` / `AGENTS.override.md` 发现，从最近的 Git 根目录（普通仓库或 worktree 文件）逐级向下加载至 `cwd`，越靠近当前目录优先级越高。
+  - 基于 `dev:ino` 与规范路径去重（兼容符号链接、硬链接及大小写不敏感文件系统），忽略目录及空文件，并共享 64 KiB UTF-8 安全字节预算。
+  - 暴露 `ContextManager.getLoadedInstructions()` 与 `QingmeiAgent.getLoadedInstructions()` 接口，并补充单元测试套件（`test/unit/instructions.test.ts`）。
+
+### 优化与修复 (Changed & Fixed)
+- **全局指令改为按需手动创建（不再默认生成）**：
+  - 移除 `ensureQingmeiEnvironment()` 中自动生成默认 `~/.qingmei/QINGMEI.md` 的逻辑；全局 `AGENTS.md` 与 `QINGMEI.md` 均不再自动创建，并同步更新 E2E 用例 `P2-1` 与 `P3-6`。
+- **README 表格渲染修复**：
+  - 转义 README 斜杠命令表格中的竖线字符，修复 Markdown 表格解析显示。
+
+---
+
 ## [0.1.7] - 2026-12-30
 
 ### 新增特性 (Added)
